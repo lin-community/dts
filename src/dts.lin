@@ -1,0 +1,1588 @@
+//! Pure-Lin `std.gen` TypeScript `.d.ts` declaration generator for Lin WebAssembly and ES Module JS exports.
+
+import std.fs
+import std.gen
+import std.os
+import std.strings
+
+/// Marks a struct, enum, or function for TypeScript `.d.ts` declaration emission,
+/// optionally overriding its exported TypeScript identifier and attaching JSDoc text.
+@Attribute(targets: [.Struct, .Enum, .Func, .Method, .Const, .GlobalVar, .TypeAlias])
+pub struct TsExport {
+	pub name: String = ""
+	pub doc: String = ""
+}
+
+/// Excludes an exported function, struct, enum, or struct field from `.d.ts` emission.
+@Attribute(targets: [.Struct, .Enum, .Func, .Method, .Field, .Const, .GlobalVar, .TypeAlias])
+pub struct TsSkip {}
+
+/// Overrides the generated TypeScript type for a struct field, function parameter, return type, or type declaration.
+/// On struct fields: `@TsType("Uint8Array")` or `@TsType(ts: "Date")`.
+/// On functions: `@TsType(ts: "Uint8Array", param: "buf")` for a parameter, or `@TsType("Promise<void>")` for the return type.
+@Attribute(targets: [.Field, .Param, .Func, .Method, .Struct, .Enum, .TypeAlias], allowMultiple: true)
+pub struct TsType {
+	pub ts: String
+	pub param: String = ""
+}
+
+/// Output declaration flavor matching Lin's JavaScript (`.mjs`) and WebAssembly (`wasm32-*`) targets.
+pub enum TargetMode {
+	EsModule
+	WasmExports
+	Both
+}
+
+/// Configuration controlling TypeScript `.d.ts` declaration generation.
+pub struct Options {
+	pub mode: TargetMode = .EsModule
+	pub i64AsBigInt: Bool = true
+	pub includeAllExportAttrs: Bool = true
+	pub moduleName: String = ""
+	pub wasmInterfaceName: String = "WasmExports"
+	pub readonlyFields: Bool = false
+	pub onlyPubFields: Bool = false
+	pub includePubTypes: Bool = false
+	pub emitBanner: Bool = true
+}
+
+def Options {
+	/// Returns default options (`EsModule`, `i64AsBigInt = true`, `includeAllExportAttrs = true`).
+	pub fun Default() -> Options {
+		Options{}
+	}
+
+	/// Returns options configured for `--target js` / `js-web` ES Module outputs.
+
+	pub fun EsModule() -> Options {
+		Options{ mode: .EsModule }
+	}
+
+	/// Returns options configured for `--target wasm32-*` WebAssembly instance exports.
+
+	pub fun Wasm() -> Options {
+		Options{ mode: .WasmExports }
+	}
+
+	/// Returns options emitting both ES Module declarations and `WasmExports` / `instantiate` typings.
+
+	pub fun Both() -> Options {
+		Options{ mode: .Both }
+	}
+}
+
+// --- Attribute & String Utilities ---
+
+fun AttrsHas(attrs: List[gen.AttrInfo], name: String) -> Bool {
+	for a in attrs {
+		if a.name == name { return true }
+	}
+	false
+}
+
+fun AttrsGet(attrs: List[gen.AttrInfo], name: String) -> ?gen.AttrInfo {
+	for a in attrs {
+		if a.name == name { return .Some(a) }
+	}
+	.None
+}
+
+fun CompareStr(a: String, b: String) -> I64 {
+	let na = a.Len()
+	let nb = b.Len()
+	let lim = if na < nb { na } else { nb }
+	var i = 0
+	for i < lim {
+		let ba = a.ByteAt(i) as I64
+		let bb = b.ByteAt(i) as I64
+		if ba < bb { return -1 }
+		if ba > bb { return 1 }
+		i += 1
+	}
+	if na < nb { return -1 }
+	if na > nb { return 1 }
+	0
+}
+
+fun AsciiLower(s: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b >= b'A' && b <= b'Z' {
+			sb.AppendByte(b + 32)
+		} else {
+			sb.AppendByte(b)
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+fun IsIdentStartByte(b: U8) -> Bool {
+	b >= b'a' && b <= b'z' || b >= b'A' && b <= b'Z' || b == b'_' || b == b'$'
+}
+
+fun IsIdentContByte(b: U8) -> Bool {
+	IsIdentStartByte(b) || b >= b'0' && b <= b'9'
+}
+
+fun IsValidTsBareIdent(s: String) -> Bool {
+	if s.Len() == 0 { return false }
+	if !IsIdentStartByte(s.ByteAt(0)) { return false }
+	var i = 1
+	for i < s.Len() {
+		if !IsIdentContByte(s.ByteAt(i)) { return false }
+		i += 1
+	}
+	true
+}
+
+fun IsAllDigits(s: String) -> Bool {
+	let t = s.Trim()
+	if t.Len() == 0 { return false }
+	var i = 0
+	for i < t.Len() {
+		let b = t.ByteAt(i)
+		if b < b'0' || b > b'9' { return false }
+		i += 1
+	}
+	true
+}
+
+fun EscapeTsString(s: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == b'"' {
+			sb.Append("\\\"")
+		} else if b == b'\\' {
+			sb.Append("\\\\")
+		} else if b == b'\n' {
+			sb.Append("\\n")
+		} else if b == b'\r' {
+			sb.Append("\\r")
+		} else if b == b'\t' {
+			sb.Append("\\t")
+		} else {
+			sb.AppendByte(b)
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+fun SanitizeJsDocText(s: String) -> String {
+	s.Replace("\r\n", "\n").Replace("\r", "\n").Replace("*/", "*\\/")
+}
+
+/// Returns `true` if `ident` is a JavaScript or TypeScript reserved keyword or strict-mode restricted binding name.
+pub fun IsReservedTsKeyword(ident: String) -> Bool {
+	match ident {
+		"arguments" | "await" | "break" | "case" | "catch" | "class" | "const" | "continue" => true
+		"debugger" | "default" | "delete" | "do" | "else" | "enum" | "eval" | "export" => true
+		"extends" | "false" | "finally" | "for" | "function" | "if" | "implements" | "import" => true
+		"in" | "instanceof" | "interface" | "let" | "new" | "null" | "package" | "private" => true
+		"protected" | "public" | "return" | "static" | "super" | "switch" | "this" | "throw" => true
+		"true" | "try" | "typeof" | "var" | "void" | "while" | "with" | "yield" => true
+		_ => false
+	}
+}
+
+/// Sanitizes a Lin parameter or variable identifier into a valid TypeScript parameter binding identifier.
+/// Appends `_` to JS/TS reserved words (e.g. `default` -> `default_`, `class` -> `class_`, `function` -> `function_`).
+pub fun SanitizeTsIdent(ident: String) -> String {
+	let raw = ident.Trim()
+	if raw.Len() == 0 { return "arg" }
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < raw.Len() {
+		let b = raw.ByteAt(i)
+		if i == 0 {
+			if IsIdentStartByte(b) {
+				sb.AppendByte(b)
+			} else if b >= b'0' && b <= b'9' {
+				sb.AppendByte(b'_')
+				sb.AppendByte(b)
+			} else {
+				sb.AppendByte(b'_')
+			}
+		} else {
+			if IsIdentContByte(b) {
+				sb.AppendByte(b)
+			} else {
+				sb.AppendByte(b'_')
+			}
+		}
+		i += 1
+	}
+	let cleaned = sb.Build()
+	if IsReservedTsKeyword(cleaned) { return cleaned + "_" }
+	cleaned
+}
+
+// --- Recursive Lin -> TypeScript Type Parser & Mapper ---
+
+fun MatchingCloseIndex(s: String, openIdx: I64, openCh: U8, closeCh: U8) -> I64 {
+	var depth = 0
+	var i = openIdx
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == openCh {
+			depth += 1
+		} else if b == closeCh {
+			depth -= 1
+			if depth == 0 { return i }
+		}
+		i += 1
+	}
+	-1
+}
+
+fun FindTopLevelBang(s: String) -> I64 {
+	var dBrk = 0
+	var dPar = 0
+	var dCur = 0
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == b'[' {
+			dBrk += 1
+		} else if b == b']' {
+			if dBrk > 0 {
+				dBrk -= 1
+			}
+		} else if b == b'(' {
+			dPar += 1
+		} else if b == b')' {
+			if dPar > 0 {
+				dPar -= 1
+			}
+		} else if b == b'{' {
+			dCur += 1
+		} else if b == b'}' {
+			if dCur > 0 {
+				dCur -= 1
+			}
+		} else if b == b'!' && dBrk == 0 && dPar == 0 && dCur == 0 {
+			return i
+		}
+		i += 1
+	}
+	-1
+}
+
+fun FindTopLevelOpenBracket(s: String) -> I64 {
+	var dPar = 0
+	var dCur = 0
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == b'(' {
+			dPar += 1
+		} else if b == b')' {
+			if dPar > 0 {
+				dPar -= 1
+			}
+		} else if b == b'{' {
+			dCur += 1
+		} else if b == b'}' {
+			if dCur > 0 {
+				dCur -= 1
+			}
+		} else if b == b'[' && dPar == 0 && dCur == 0 {
+			return i
+		}
+		i += 1
+	}
+	-1
+}
+
+fun SplitTopLevelBySep(s: String, sep1: U8, sep2: U8) -> List[String] {
+	let out: List[String] = []
+	var dBrk = 0
+	var dPar = 0
+	var dCur = 0
+	var start = 0
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == b'[' {
+			dBrk += 1
+		} else if b == b']' {
+			if dBrk > 0 {
+				dBrk -= 1
+			}
+		} else if b == b'(' {
+			dPar += 1
+		} else if b == b')' {
+			if dPar > 0 {
+				dPar -= 1
+			}
+		} else if b == b'{' {
+			dCur += 1
+		} else if b == b'}' {
+			if dCur > 0 {
+				dCur -= 1
+			}
+		} else if (b == sep1 || b == sep2) && dBrk == 0 && dPar == 0 && dCur == 0 {
+			let piece = s.Slice(start, i).Trim()
+			if piece.Len() > 0 {
+				out.Push(piece)
+			}
+			start = i + 1
+		}
+		i += 1
+	}
+	let tail = s.Slice(start, s.Len()).Trim()
+	if tail.Len() > 0 {
+		out.Push(tail)
+	}
+	out
+}
+
+fun FindFirstColon(s: String) -> I64 {
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == b':' { return i }
+		i += 1
+	}
+	-1
+}
+
+fun StripModulePrefix(raw: String) -> String {
+	let s = raw.Trim()
+	var lastSep = -1
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == b'.' || b == b':' {
+			lastSep = i
+		}
+		i += 1
+	}
+	if lastSep >= 0 && lastSep + 1 < s.Len() {
+		return s.Slice(lastSep + 1, s.Len()).Trim()
+	}
+	s
+}
+
+fun CleanTypeParamDecl(tp: String) -> String {
+	let c = FindFirstColon(tp)
+	if c > 0 { return tp.Slice(0, c).Trim() }
+	tp.Trim()
+}
+
+fun FormatTypeParamsAngle(tps: List[String]) -> String {
+	if tps.Len() == 0 { return "" }
+	let sb = StringBuilder.New()
+	sb.Append("<")
+	var count = 0
+	for tp in tps {
+		let clean = CleanTypeParamDecl(tp)
+		if clean.Len() == 0 { continue }
+		if count > 0 {
+			sb.Append(", ")
+		}
+		sb.Append(clean)
+		count += 1
+	}
+	if count == 0 { return "" }
+	sb.Append(">")
+	sb.Build()
+}
+
+fun NeedsTsArrayParens(ts: String) -> Bool {
+	var dAngle = 0
+	var dPar = 0
+	var dBrk = 0
+	var dCur = 0
+	var i = 0
+	for i < ts.Len() {
+		let b = ts.ByteAt(i)
+		if b == b'=' && i + 1 < ts.Len() && ts.ByteAt(i + 1) == b'>' && dAngle == 0 && dPar == 0 && dBrk == 0 && dCur == 0 {
+			return true
+		}
+		if b == b'<' {
+			dAngle += 1
+		} else if b == b'>' {
+			if dAngle > 0 {
+				dAngle -= 1
+			}
+		} else if b == b'(' {
+			dPar += 1
+		} else if b == b')' {
+			if dPar > 0 {
+				dPar -= 1
+			}
+		} else if b == b'[' {
+			dBrk += 1
+		} else if b == b']' {
+			if dBrk > 0 {
+				dBrk -= 1
+			}
+		} else if b == b'{' {
+			dCur += 1
+		} else if b == b'}' {
+			if dCur > 0 {
+				dCur -= 1
+			}
+		} else if (b == b'|' || b == b'&') && dAngle == 0 && dPar == 0 && dBrk == 0 && dCur == 0 {
+			return true
+		}
+		i += 1
+	}
+	false
+}
+
+fun WrapTsArrayElem(elemTs: String) -> String {
+	if NeedsTsArrayParens(elemTs) { return "(" + elemTs + ")" }
+	elemTs
+}
+
+fun HasTopLevelArrow(ts: String) -> Bool {
+	var dAngle = 0
+	var dPar = 0
+	var dBrk = 0
+	var dCur = 0
+	var i = 0
+	for i < ts.Len() {
+		let b = ts.ByteAt(i)
+		if b == b'=' && i + 1 < ts.Len() && ts.ByteAt(i + 1) == b'>' && dAngle == 0 && dPar == 0 && dBrk == 0 && dCur == 0 {
+			return true
+		}
+		if b == b'<' {
+			dAngle += 1
+		} else if b == b'>' {
+			if dAngle > 0 {
+				dAngle -= 1
+			}
+		} else if b == b'(' {
+			dPar += 1
+		} else if b == b')' {
+			if dPar > 0 {
+				dPar -= 1
+			}
+		} else if b == b'[' {
+			dBrk += 1
+		} else if b == b']' {
+			if dBrk > 0 {
+				dBrk -= 1
+			}
+		} else if b == b'{' {
+			dCur += 1
+		} else if b == b'}' {
+			if dCur > 0 {
+				dCur -= 1
+			}
+		}
+		i += 1
+	}
+	false
+}
+
+fun AppendNullUnion(innerTs: String) -> String {
+	if innerTs == "null" || innerTs.EndsWith(" | null") { return innerTs }
+	if HasTopLevelArrow(innerTs) { return "(" + innerTs + ") | null" }
+	innerTs + " | null"
+}
+
+fun IsValidTsRecordKey(kTs: String) -> Bool {
+	if kTs == "string" || kTs == "number" || kTs == "symbol" || kTs == "PropertyKey" {
+		return true
+	}
+	if kTs == "bigint" || kTs == "boolean" || kTs == "void" || kTs == "unknown" || kTs == "null" {
+		return false
+	}
+	if kTs.StartsWith("{") || kTs.StartsWith("[") || kTs.EndsWith("[]") || kTs.Contains("| null") {
+		return false
+	}
+	true
+}
+
+fun ResolveNamedBase(raw: String, aliases: Map[String, String]) -> String {
+	let trimmed = raw.Trim()
+	if aliases.Has(trimmed) { return aliases.GetOr(trimmed, trimmed) }
+	let stripped = StripModulePrefix(trimmed)
+	if aliases.Has(stripped) { return aliases.GetOr(stripped, stripped) }
+	stripped
+}
+
+fun FormatResultTs(okTs: String, errTs: String) -> String {
+	"{ ok: true; value: " + okTs + " } | { ok: false; error: " + errTs + " }"
+}
+
+fun MapLinFuncSigToTs(paramsInner: String, retRaw: String, opts: Options, aliases: Map[String, String]) -> String {
+	let rawParams = SplitTopLevelBySep(paramsInner, b',', b',')
+	let sb = StringBuilder.New()
+	sb.Append("(")
+	var i = 0
+	for rp in rawParams {
+		if i > 0 {
+			sb.Append(", ")
+		}
+		var pType = rp.Trim()
+		if pType.StartsWith("var ") {
+			pType = pType.Slice(4, pType.Len()).Trim()
+		}
+		let colonIdx = FindFirstColon(pType)
+		if colonIdx > 0 && IsValidTsBareIdent(pType.Slice(0, colonIdx).Trim()) {
+			let pName = SanitizeTsIdent(pType.Slice(0, colonIdx).Trim())
+			let pRest = pType.Slice(colonIdx + 1, pType.Len()).Trim()
+			sb.Append(pName + ": " + MapLinTypeToTsWithAliases(pRest, opts, aliases))
+		} else {
+			sb.Append("arg" + I64ToString(i) + ": " + MapLinTypeToTsWithAliases(pType, opts, aliases))
+		}
+		i += 1
+	}
+	sb.Append(") => ")
+	sb.Append(MapLinTypeToTsWithAliases(retRaw, opts, aliases))
+	sb.Build()
+}
+
+fun MapAnonRecFieldsToTs(inner: String, sep1: U8, sep2: U8, opts: Options, aliases: Map[String, String]) -> String {
+	let items = SplitTopLevelBySep(inner, sep1, sep2)
+	if items.Len() == 0 { return "Record<string, never>" }
+	let sb = StringBuilder.New()
+	sb.Append("{ ")
+	var count = 0
+	for item in items {
+		let c = FindFirstColon(item)
+		if c <= 0 { continue }
+		if count > 0 {
+			sb.Append("; ")
+		}
+		let fName = item.Slice(0, c).Trim()
+		let fType = item.Slice(c + 1, item.Len()).Trim()
+		let prop = if IsValidTsBareIdent(fName) { fName } else { "\"" + EscapeTsString(fName) + "\"" }
+		sb.Append(prop + ": " + MapLinTypeToTsWithAliases(fType, opts, aliases))
+		count += 1
+	}
+	if count == 0 { return "Record<string, never>" }
+	sb.Append(" }")
+	sb.Build()
+}
+
+fun MapAnonPosTupleToTs(inner: String, opts: Options, aliases: Map[String, String]) -> String {
+	let items = SplitTopLevelBySep(inner, b',', b',')
+	if items.Len() == 0 { return "void" }
+	let sb = StringBuilder.New()
+	sb.Append("[")
+	var i = 0
+	for item in items {
+		if i > 0 {
+			sb.Append(", ")
+		}
+		sb.Append(MapLinTypeToTsWithAliases(item, opts, aliases))
+		i += 1
+	}
+	sb.Append("]")
+	sb.Build()
+}
+
+fun MapLinTypeToTsWithAliases(linType: String, opts: Options, aliases: Map[String, String]) -> String {
+	var s = linType.Trim()
+	if s.Len() == 0 { return "void" }
+
+	// Unwrap outer balanced parentheses `(?I32)` (but not `(A, B) -> C` or `(A) ! (B)`).
+	for s.Len() >= 2 && s.ByteAt(0) == b'(' && MatchingCloseIndex(s, 0, b'(', b')') == s.Len() - 1 {
+		s = s.Slice(1, s.Len() - 1).Trim()
+	}
+	if s.Len() == 0 { return "void" }
+
+	// Compiler function type form: `Func(A,B)->R`
+	if s.StartsWith("Func(") {
+		let closePar = MatchingCloseIndex(s, 4, b'(', b')')
+		if closePar > 0 && closePar + 1 < s.Len() {
+			let after = s.Slice(closePar + 1, s.Len()).Trim()
+			if after.StartsWith("->") {
+				return MapLinFuncSigToTs(s.Slice(5, closePar), after.Slice(2, after.Len()), opts, aliases)
+			}
+		}
+	}
+
+	// Source function type form: `(A, B) -> R`
+	if s.ByteAt(0) == b'(' {
+		let closePar = MatchingCloseIndex(s, 0, b'(', b')')
+		if closePar >= 0 && closePar + 1 < s.Len() {
+			let after = s.Slice(closePar + 1, s.Len()).Trim()
+			if after.StartsWith("->") {
+				return MapLinFuncSigToTs(s.Slice(1, closePar), after.Slice(2, after.Len()), opts, aliases)
+			}
+		}
+	}
+
+	// Binary Result sugar: `T ! E`
+	let bangIdx = FindTopLevelBang(s)
+	if bangIdx > 0 {
+		let okRaw = s.Slice(0, bangIdx).Trim()
+		let errRaw = s.Slice(bangIdx + 1, s.Len()).Trim()
+		return FormatResultTs(MapLinTypeToTsWithAliases(okRaw, opts, aliases), MapLinTypeToTsWithAliases(errRaw, opts, aliases))
+	}
+
+	// Prefix modifiers: `var T`, `?T`, `*T`, `^T`, `dyn Trait`
+	if s.StartsWith("var ") {
+		return MapLinTypeToTsWithAliases(s.Slice(4, s.Len()), opts, aliases)
+	}
+	if s.ByteAt(0) == b'?' {
+		return AppendNullUnion(MapLinTypeToTsWithAliases(s.Slice(1, s.Len()), opts, aliases))
+	}
+	if s.ByteAt(0) == b'*' || s.ByteAt(0) == b'^' { return "number" }
+	if s.StartsWith("dyn ") { return "unknown" }
+
+	// Anonymous positional tuples and structural records
+	if s.StartsWith("AnonPos(") && s.ByteAt(s.Len() - 1) == b')' && MatchingCloseIndex(s, 7, b'(', b')') == s.Len() - 1 {
+		return MapAnonPosTupleToTs(s.Slice(8, s.Len() - 1), opts, aliases)
+	}
+	if s.StartsWith("AnonRec(") && s.ByteAt(s.Len() - 1) == b')' && MatchingCloseIndex(s, 7, b'(', b')') == s.Len() - 1 {
+		return MapAnonRecFieldsToTs(s.Slice(8, s.Len() - 1), b',', b',', opts, aliases)
+	}
+	if s.StartsWith("struct") {
+		let rest = s.Slice(6, s.Len()).Trim()
+		if rest.Len() >= 2 && rest.ByteAt(0) == b'(' && MatchingCloseIndex(rest, 0, b'(', b')') == rest.Len() - 1 {
+			return MapAnonPosTupleToTs(rest.Slice(1, rest.Len() - 1), opts, aliases)
+		}
+		if rest.Len() >= 2 && rest.ByteAt(0) == b'{' && MatchingCloseIndex(rest, 0, b'{', b'}') == rest.Len() - 1 {
+			return MapAnonRecFieldsToTs(rest.Slice(1, rest.Len() - 1), b';', b'\n', opts, aliases)
+		}
+	}
+
+	// Generic bracketed types: `Option[T]`, `Result[T, E]`, `List[T]`, `Slice[T]`, `Array[T, N]`, `Map[K, V]`, `Set[T]`, `Page[T]`
+	let openBrk = FindTopLevelOpenBracket(s)
+	if openBrk > 0 && s.ByteAt(s.Len() - 1) == b']' && MatchingCloseIndex(s, openBrk, b'[', b']') == s.Len() - 1 {
+		let rawBase = s.Slice(0, openBrk).Trim()
+		let shortBase = StripModulePrefix(rawBase)
+		let argsRaw = SplitTopLevelBySep(s.Slice(openBrk + 1, s.Len() - 1), b',', b',')
+		match shortBase {
+			"Option" => {
+				if argsRaw.Len() >= 1 {
+					return AppendNullUnion(MapLinTypeToTsWithAliases(argsRaw[0], opts, aliases))
+				}
+				return "null"
+			}
+			"Result" => {
+				let okTs = if argsRaw.Len() >= 1 { MapLinTypeToTsWithAliases(argsRaw[0], opts, aliases) } else { "unknown" }
+				let errTs = if argsRaw.Len() >= 2 { MapLinTypeToTsWithAliases(argsRaw[1], opts, aliases) } else { "unknown" }
+				return FormatResultTs(okTs, errTs)
+			}
+			"List" | "Slice" | "Array" | "Set" => {
+				let elemTs = if argsRaw.Len() >= 1 { MapLinTypeToTsWithAliases(argsRaw[0], opts, aliases) } else { "unknown" }
+				return WrapTsArrayElem(elemTs) + "[]"
+			}
+			"Map" => {
+				let kTs = if argsRaw.Len() >= 1 { MapLinTypeToTsWithAliases(argsRaw[0], opts, aliases) } else { "string" }
+				let vTs = if argsRaw.Len() >= 2 { MapLinTypeToTsWithAliases(argsRaw[1], opts, aliases) } else { "unknown" }
+				if IsValidTsRecordKey(kTs) { return "Record<" + kTs + ", " + vTs + ">" }
+				return "Map<" + kTs + ", " + vTs + ">"
+			}
+			"CFunc" | "AtomicPtr" => {
+				return "number"
+			}
+			_ => {
+				let tsBase = ResolveNamedBase(rawBase, aliases)
+				let mappedArgs: List[String] = []
+				for arg in argsRaw {
+					let trimmedArg = arg.Trim()
+					if !IsAllDigits(trimmedArg) && !trimmedArg.StartsWith("@c:") {
+						mappedArgs.Push(MapLinTypeToTsWithAliases(trimmedArg, opts, aliases))
+					}
+				}
+				if mappedArgs.Len() == 0 { return tsBase }
+				let sb = StringBuilder.New()
+				sb.Append(tsBase)
+				sb.Append("<")
+				var i = 0
+				for ma in mappedArgs {
+					if i > 0 {
+						sb.Append(", ")
+					}
+					sb.Append(ma)
+					i += 1
+				}
+				sb.Append(">")
+				return sb.Build()
+			}
+		}
+	}
+
+	// Custom type aliases or snapshot struct/enum renames take priority before fallback stripping.
+	if aliases.Has(s) { return aliases.GetOr(s, s) }
+
+	let short = StripModulePrefix(s)
+	match short {
+		"Unit" | "Void" => "void"
+		"Never" => "never"
+		"Bool" => "boolean"
+		"I8" | "I16" | "I32" | "U8" | "U16" | "U32" | "F32" | "F64" | "ISize" | "USize" => "number"
+		"I64" | "U64" => if opts.i64AsBigInt { "bigint" } else { "number" }
+		"String" | "Char" => "string"
+		"Any" => "unknown"
+		_ => ResolveNamedBase(s, aliases)
+	}
+}
+
+/// Translates a Lin type signature (e.g. `?List[Map[String, I32]]`, `I64`, `*U8`, `T ! E`, `Page[User]`)
+/// into its corresponding TypeScript `.d.ts` type expression under `opts`.
+pub fun MapLinTypeToTs(linType: String, opts: Options) -> String {
+	let empty: Map[String, String] = [:]
+	MapLinTypeToTsWithAliases(linType, opts, empty)
+}
+
+// --- Snapshot Preparation, Deterministic Sorting & `.d.ts` Rendering ---
+
+struct PreparedEnum {
+	tsName: String
+	file: String
+	line: I64
+	doc: String
+	hasDeprecated: Bool
+	deprecatedMsg: String
+	overrideTsType: String
+	info: gen.EnumInfo
+}
+
+struct PreparedStruct {
+	tsName: String
+	file: String
+	line: I64
+	doc: String
+	hasDeprecated: Bool
+	deprecatedMsg: String
+	overrideTsType: String
+	info: gen.StructInfo
+}
+
+struct PreparedFunc {
+	tsName: String
+	file: String
+	line: I64
+	doc: String
+	hasDeprecated: Bool
+	deprecatedMsg: String
+	info: gen.FuncInfo
+}
+
+fun CompareNameFileLine(nameA: String, fileA: String, lineA: I64, nameB: String, fileB: String, lineB: I64) -> I64 {
+	let cn = CompareStr(nameA, nameB)
+	if cn != 0 { return cn }
+	let cf = CompareStr(fileA, fileB)
+	if cf != 0 { return cf }
+	if lineA < lineB { return -1 }
+	if lineA > lineB { return 1 }
+	0
+}
+
+fun SortPreparedEnums(var items: List[PreparedEnum]) {
+	var i = 1
+	for i < items.Len() {
+		let cur = items[i]
+		var j = i - 1
+		for j >= 0 && CompareNameFileLine(items[j].tsName, items[j].file, items[j].line, cur.tsName, cur.file, cur.line) > 0 {
+			items[j + 1] = items[j]
+			j -= 1
+		}
+		items[j + 1] = cur
+		i += 1
+	}
+}
+
+fun SortPreparedStructs(var items: List[PreparedStruct]) {
+	var i = 1
+	for i < items.Len() {
+		let cur = items[i]
+		var j = i - 1
+		for j >= 0 && CompareNameFileLine(items[j].tsName, items[j].file, items[j].line, cur.tsName, cur.file, cur.line) > 0 {
+			items[j + 1] = items[j]
+			j -= 1
+		}
+		items[j + 1] = cur
+		i += 1
+	}
+}
+
+fun SortPreparedFuncs(var items: List[PreparedFunc]) {
+	var i = 1
+	for i < items.Len() {
+		let cur = items[i]
+		var j = i - 1
+		for j >= 0 && CompareNameFileLine(items[j].tsName, items[j].file, items[j].line, cur.tsName, cur.file, cur.line) > 0 {
+			items[j + 1] = items[j]
+			j -= 1
+		}
+		items[j + 1] = cur
+		i += 1
+	}
+}
+
+fun ChooseTypeStr(resolved: String, raw: String) -> String {
+	if resolved.Trim().Len() > 0 { return resolved }
+	raw
+}
+
+fun ExtractDocText(attrs: List[gen.AttrInfo]) -> String {
+	match AttrsGet(attrs, "TsExport") {
+		.Some(a) => a.Arg("doc", 1).Trim()
+		.None => ""
+	}
+}
+
+struct DeprecatedInfo {
+	has: Bool
+	msg: String
+}
+
+fun ExtractDeprecatedInfo(attrs: List[gen.AttrInfo]) -> DeprecatedInfo {
+	match AttrsGet(attrs, "Deprecated") {
+		.Some(a) => DeprecatedInfo{ has: true; msg: a.Arg("message", 0).Trim() }
+		.None => DeprecatedInfo{ has: false; msg: "" }
+	}
+}
+
+fun ExtractDirectTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
+	for a in attrs {
+		if a.name == "TsType" && a.Arg("param", 1).Trim() == "" {
+			let v = a.Arg("ts", 0).Trim()
+			if v.Len() > 0 { return v }
+		}
+	}
+	""
+}
+
+fun AppendJsDoc(sb: StringBuilder, indent: String, doc: String, hasDeprecated: Bool, deprecatedMsg: String) {
+	let cleanDoc = SanitizeJsDocText(doc)
+	let cleanDep = SanitizeJsDocText(deprecatedMsg)
+	if cleanDoc.Len() == 0 && !hasDeprecated { return }
+	let depLine = if !hasDeprecated {
+		""
+	} else if cleanDep.Len() > 0 {
+		"@deprecated " + cleanDep
+	} else {
+		"@deprecated"
+	}
+
+	if cleanDoc.Len() > 0 && !cleanDoc.Contains("\n") && !hasDeprecated {
+		sb.Append(indent + "/** " + cleanDoc + " */\n")
+		return
+	}
+	if cleanDoc.Len() == 0 && hasDeprecated && !depLine.Contains("\n") {
+		sb.Append(indent + "/** " + depLine + " */\n")
+		return
+	}
+
+	sb.Append(indent + "/**\n")
+	if cleanDoc.Len() > 0 {
+		for ln in cleanDoc.Split("\n") {
+			let t = ln.Trim()
+			if t.Len() > 0 {
+				sb.Append(indent + " * " + t + "\n")
+			} else {
+				sb.Append(indent + " *\n")
+			}
+		}
+	}
+	if hasDeprecated {
+		for ln in depLine.Split("\n") {
+			sb.Append(indent + " * " + ln.Trim() + "\n")
+		}
+	}
+	sb.Append(indent + " */\n")
+}
+
+fun RegisterSnapshotTypeAliases(modAlias: String, origName: String, targetTs: String, aliases: Map[String, String]) {
+	if origName.Len() == 0 || targetTs.Len() == 0 { return }
+	if modAlias.Len() > 0 {
+		aliases.Set("mod_" + modAlias + "_" + origName, targetTs)
+		aliases.Set(modAlias + "." + origName, targetTs)
+		aliases.Set(modAlias + "::" + origName, targetTs)
+	}
+	if !aliases.Has(origName) || origName != targetTs {
+		aliases.Set(origName, targetTs)
+	}
+}
+
+fun ResolveExportedTypeName(origName: String, attrs: List[gen.AttrInfo]) -> String {
+	match AttrsGet(attrs, "TsExport") {
+		.Some(a) => {
+			let custom = a.Arg("name", 0).Trim()
+			if custom.Len() > 0 { return custom }
+			origName
+		}
+		.None => origName
+	}
+}
+
+fun ResolveExportedFuncSymbol(fn: gen.FuncInfo) -> String {
+	if let .Some(tsAttr) = AttrsGet(fn.attrs, "TsExport") {
+		let custom = tsAttr.Arg("name", 0).Trim()
+		if custom.Len() > 0 { return custom }
+	}
+	if let .Some(expAttr) = AttrsGet(fn.attrs, "Export") {
+		let sym = expAttr.Arg("symbol", 0).Trim()
+		if sym.Len() > 0 { return sym }
+	}
+	if fn.owner.Len() > 0 { return fn.owner + "_" + fn.name }
+	fn.name
+}
+
+fun ShouldExportStruct(st: gen.StructInfo, opts: Options) -> Bool {
+	if AttrsHas(st.attrs, "TsSkip") { return false }
+	if AttrsHas(st.attrs, "Attribute") && !AttrsHas(st.attrs, "TsExport") {
+		return false
+	}
+	if AttrsHas(st.attrs, "TsExport") { return true }
+	if opts.includePubTypes && st.vis == "pub" { return true }
+	false
+}
+
+fun ShouldExportEnum(en: gen.EnumInfo, opts: Options) -> Bool {
+	if AttrsHas(en.attrs, "TsSkip") { return false }
+	if AttrsHas(en.attrs, "TsExport") { return true }
+	if opts.includePubTypes && en.vis == "pub" { return true }
+	false
+}
+
+fun ShouldExportFunc(fn: gen.FuncInfo, opts: Options) -> Bool {
+	if AttrsHas(fn.attrs, "TsSkip") { return false }
+	if AttrsHas(fn.attrs, "TsExport") { return true }
+	if opts.includeAllExportAttrs && AttrsHas(fn.attrs, "Export") { return true }
+	false
+}
+
+fun RenderEnumDecl(pe: PreparedEnum, indent: String, opts: Options, aliases: Map[String, String]) -> String {
+	let sb = StringBuilder.New()
+	AppendJsDoc(sb, indent, pe.doc, pe.hasDeprecated, pe.deprecatedMsg)
+	let tpStr = FormatTypeParamsAngle(pe.info.typeParams)
+	if pe.overrideTsType.Len() > 0 {
+		sb.Append(indent + "export type " + pe.tsName + tpStr + " = " + pe.overrideTsType + ";")
+		return sb.Build()
+	}
+	if pe.info.variants.Len() == 0 {
+		sb.Append(indent + "export type " + pe.tsName + tpStr + " = never;")
+		return sb.Build()
+	}
+
+	var hasPayloads = false
+	for vr in pe.info.variants {
+		if vr.payloadTypes.Len() > 0 {
+			hasPayloads = true
+		}
+	}
+
+	sb.Append(indent + "export type " + pe.tsName + tpStr + " = ")
+	if !hasPayloads {
+		var i = 0
+		for vr in pe.info.variants {
+			if i > 0 {
+				sb.Append(" | ")
+			}
+			sb.Append("\"" + EscapeTsString(vr.name) + "\"")
+			i += 1
+		}
+		sb.Append(";")
+		return sb.Build()
+	}
+
+	var vi = 0
+	for vr in pe.info.variants {
+		if vi > 0 {
+			sb.Append(" | ")
+		}
+		let tagEsc = EscapeTsString(vr.name)
+		if vr.payloadTypes.Len() == 0 {
+			sb.Append("{ readonly tag: \"" + tagEsc + "\" }")
+		} else {
+			sb.Append("{ readonly tag: \"" + tagEsc + "\"; readonly value: [")
+			var pi = 0
+			for pt in vr.payloadTypes {
+				if pi > 0 {
+					sb.Append(", ")
+				}
+				sb.Append(MapLinTypeToTsWithAliases(pt, opts, aliases))
+				pi += 1
+			}
+			sb.Append("] }")
+		}
+		vi += 1
+	}
+	sb.Append(";")
+	sb.Build()
+}
+
+fun RenderStructDecl(ps: PreparedStruct, indent: String, opts: Options, aliases: Map[String, String]) -> String {
+	let sb = StringBuilder.New()
+	AppendJsDoc(sb, indent, ps.doc, ps.hasDeprecated, ps.deprecatedMsg)
+	let tpStr = FormatTypeParamsAngle(ps.info.typeParams)
+	if ps.overrideTsType.Len() > 0 {
+		sb.Append(indent + "export type " + ps.tsName + tpStr + " = " + ps.overrideTsType + ";")
+		return sb.Build()
+	}
+
+	let fieldLines: List[String] = []
+	for fld in ps.info.fields {
+		if AttrsHas(fld.attrs, "TsSkip") { continue }
+		if opts.onlyPubFields && fld.vis != "pub" { continue }
+
+		let fOverride = ExtractDirectTsTypeOverride(fld.attrs)
+		let fTsType = if fOverride.Len() > 0 { fOverride } else { MapLinTypeToTsWithAliases(ChooseTypeStr(fld.resolvedType, fld.typ), opts, aliases) }
+		let ro = if fld.isLet || opts.readonlyFields { "readonly " } else { "" }
+		let propName = if IsValidTsBareIdent(fld.name) { fld.name } else { "\"" + EscapeTsString(fld.name) + "\"" }
+		let fDep = ExtractDeprecatedInfo(fld.attrs)
+		let fsb = StringBuilder.New()
+		AppendJsDoc(fsb, indent + "  ", "", fDep.has, fDep.msg)
+		fsb.Append(indent + "  " + ro + propName + ": " + fTsType + ";")
+		fieldLines.Push(fsb.Build())
+	}
+
+	if fieldLines.Len() == 0 {
+		sb.Append(indent + "export interface " + ps.tsName + tpStr + " {}")
+		return sb.Build()
+	}
+
+	sb.Append(indent + "export interface " + ps.tsName + tpStr + " {\n")
+	var fi = 0
+	for ln in fieldLines {
+		if fi > 0 {
+			sb.Append("\n")
+		}
+		sb.Append(ln)
+		fi += 1
+	}
+	sb.Append("\n" + indent + "}")
+	sb.Build()
+}
+
+fun FindParamTsTypeOverride(attrs: List[gen.AttrInfo], paramName: String) -> String {
+	if paramName.Len() == 0 { return "" }
+	for a in attrs {
+		if a.name == "TsType" && a.Arg("param", 1).Trim() == paramName {
+			let v = a.Arg("ts", 0).Trim()
+			if v.Len() > 0 { return v }
+		}
+	}
+	""
+}
+
+fun FindReturnTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
+	for a in attrs {
+		if a.name == "TsType" {
+			let target = a.Arg("param", 1).Trim()
+			if target == "" || target == "return" {
+				let v = a.Arg("ts", 0).Trim()
+				if v.Len() > 0 { return v }
+			}
+		}
+	}
+	""
+}
+
+fun FormatFuncSignatureTail(fn: gen.FuncInfo, opts: Options, aliases: Map[String, String]) -> String {
+	let sb = StringBuilder.New()
+	sb.Append(FormatTypeParamsAngle(fn.typeParams))
+	sb.Append("(")
+	let usedNames: Set[String] = []
+	var idx = 0
+	for p in fn.params {
+		if idx > 0 {
+			sb.Append(", ")
+		}
+		let baseIdent = if p.isSelf {
+			"self"
+		} else if p.name.Trim().Len() > 0 {
+			SanitizeTsIdent(p.name)
+		} else {
+			"arg" + I64ToString(idx)
+		}
+		var finalIdent = baseIdent
+		if usedNames.Has(finalIdent) {
+			var suffix = 1
+			for usedNames.Has(baseIdent + "_" + I64ToString(suffix)) {
+				suffix += 1
+			}
+			finalIdent = baseIdent + "_" + I64ToString(suffix)
+		}
+		usedNames.Add(finalIdent)
+
+		let paramOverride = FindParamTsTypeOverride(fn.attrs, p.name.Trim())
+		var paramTs = if paramOverride.Len() > 0 { paramOverride } else { MapLinTypeToTsWithAliases(ChooseTypeStr(p.resolvedType, p.typ), opts, aliases) }
+
+		if p.isVariadic {
+			if paramOverride.Len() == 0 && !paramTs.EndsWith("[]") {
+				paramTs = WrapTsArrayElem(paramTs) + "[]"
+			}
+			sb.Append("..." + finalIdent + ": " + paramTs)
+		} else {
+			sb.Append(finalIdent + ": " + paramTs)
+		}
+		idx += 1
+	}
+	sb.Append("): ")
+	let retOverride = FindReturnTsTypeOverride(fn.attrs)
+	let retTs = if retOverride.Len() > 0 { retOverride } else { MapLinTypeToTsWithAliases(ChooseTypeStr(fn.resolvedRetType, fn.retType), opts, aliases) }
+	sb.Append(retTs)
+	sb.Build()
+}
+
+fun RenderEsFunctionDecl(pf: PreparedFunc, indent: String, inAmbientModule: Bool, opts: Options, aliases: Map[String, String]) -> String {
+	let sb = StringBuilder.New()
+	AppendJsDoc(sb, indent, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
+	let sigTail = FormatFuncSignatureTail(pf.info, opts, aliases)
+	if IsValidTsBareIdent(pf.tsName) && !IsReservedTsKeyword(pf.tsName) {
+		sb.Append(indent + "export function " + pf.tsName + sigTail + ";")
+		return sb.Build()
+	}
+	let localName = "_dts_" + SanitizeTsIdent(pf.tsName)
+	let declPrefix = if inAmbientModule { "function " } else { "declare function " }
+	let exportAlias = if IsValidTsBareIdent(pf.tsName) { pf.tsName } else { "\"" + EscapeTsString(pf.tsName) + "\"" }
+	sb.Append(indent + declPrefix + localName + sigTail + ";\n")
+	sb.Append(indent + "export { " + localName + " as " + exportAlias + " };")
+	sb.Build()
+}
+
+fun RenderWasmExportsBlocks(funcs: List[PreparedFunc], indent: String, emitInstantiateFn: Bool, opts: Options, aliases: Map[String, String]) -> List[String] {
+	let blocks: List[String] = []
+	let wasmIface = if opts.wasmInterfaceName.Trim().Len() > 0 { opts.wasmInterfaceName.Trim() } else { "WasmExports" }
+
+	let wsb = StringBuilder.New()
+	wsb.Append(indent + "export interface " + wasmIface + " {\n")
+	wsb.Append(indent + "  memory: WebAssembly.Memory;")
+	for pf in funcs {
+		wsb.Append("\n")
+		AppendJsDoc(wsb, indent + "  ", pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
+		let memberName = if IsValidTsBareIdent(pf.tsName) { pf.tsName } else { "\"" + EscapeTsString(pf.tsName) + "\"" }
+		wsb.Append(indent + "  " + memberName + FormatFuncSignatureTail(pf.info, opts, aliases) + ";")
+	}
+	wsb.Append("\n" + indent + "}")
+	blocks.Push(wsb.Build())
+
+	let isb = StringBuilder.New()
+	isb.Append(indent + "export interface WasmInstance {\n")
+	isb.Append(indent + "  readonly exports: " + wasmIface + ";\n")
+	isb.Append(indent + "}")
+	blocks.Push(isb.Build())
+
+	let ssb = StringBuilder.New()
+	ssb.Append(indent + "export interface WasmInstantiatedSource {\n")
+	ssb.Append(indent + "  readonly instance: WasmInstance;\n")
+	ssb.Append(indent + "  readonly module: WebAssembly.Module;\n")
+	ssb.Append(indent + "}")
+	blocks.Push(ssb.Build())
+
+	if emitInstantiateFn {
+		let fsb = StringBuilder.New()
+		fsb.Append(indent + "export function instantiate(\n")
+		fsb.Append(indent + "  source: ArrayBuffer | ArrayBufferView | WebAssembly.Module,\n")
+		fsb.Append(indent + "  imports?: WebAssembly.Imports\n")
+		fsb.Append(indent + "): Promise<WasmInstantiatedSource>;")
+		blocks.Push(fsb.Build())
+	}
+
+	blocks
+}
+
+fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagnostic]) -> String {
+	let aliases: Map[String, String] = [:]
+
+	// First pass: register type aliases & module demangling mappings across all snapshot structs and enums.
+	for en in snap.enums {
+		if AttrsHas(en.attrs, "TsSkip") {
+			let directOverride = ExtractDirectTsTypeOverride(en.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, en.name, aliases)
+			}
+			continue
+		}
+		if ShouldExportEnum(en, opts) {
+			let tsName = ResolveExportedTypeName(en.name, en.attrs)
+			RegisterSnapshotTypeAliases(en.modAlias, en.name, tsName, aliases)
+		} else {
+			let directOverride = ExtractDirectTsTypeOverride(en.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, en.name, aliases)
+			}
+		}
+	}
+
+	for st in snap.structs {
+		if AttrsHas(st.attrs, "TsSkip") {
+			let directOverride = ExtractDirectTsTypeOverride(st.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, st.name, aliases)
+			}
+			continue
+		}
+		if ShouldExportStruct(st, opts) {
+			let tsName = ResolveExportedTypeName(st.name, st.attrs)
+			RegisterSnapshotTypeAliases(st.modAlias, st.name, tsName, aliases)
+		} else {
+			let directOverride = ExtractDirectTsTypeOverride(st.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, st.name, aliases)
+			}
+		}
+	}
+
+	// Collect exported enums, structs, and functions.
+	var prepEnums: List[PreparedEnum] = []
+	for en in snap.enums {
+		if !ShouldExportEnum(en, opts) { continue }
+		let tsName = ResolveExportedTypeName(en.name, en.attrs)
+		let dep = ExtractDeprecatedInfo(en.attrs)
+		prepEnums.Push(PreparedEnum{
+			tsName: tsName
+			file: en.file
+			line: en.line
+			doc: ExtractDocText(en.attrs)
+			hasDeprecated: dep.has
+			deprecatedMsg: dep.msg
+			overrideTsType: ExtractDirectTsTypeOverride(en.attrs)
+			info: en
+		})
+	}
+	SortPreparedEnums(var prepEnums)
+
+	var prepStructs: List[PreparedStruct] = []
+	for st in snap.structs {
+		if !ShouldExportStruct(st, opts) { continue }
+		let tsName = ResolveExportedTypeName(st.name, st.attrs)
+		let dep = ExtractDeprecatedInfo(st.attrs)
+		prepStructs.Push(PreparedStruct{
+			tsName: tsName
+			file: st.file
+			line: st.line
+			doc: ExtractDocText(st.attrs)
+			hasDeprecated: dep.has
+			deprecatedMsg: dep.msg
+			overrideTsType: ExtractDirectTsTypeOverride(st.attrs)
+			info: st
+		})
+	}
+	SortPreparedStructs(var prepStructs)
+
+	var prepFuncs: List[PreparedFunc] = []
+	for fn in snap.functions {
+		if !ShouldExportFunc(fn, opts) { continue }
+		let tsName = ResolveExportedFuncSymbol(fn)
+		let dep = ExtractDeprecatedInfo(fn.attrs)
+		prepFuncs.Push(PreparedFunc{
+			tsName: tsName
+			file: fn.file
+			line: fn.line
+			doc: ExtractDocText(fn.attrs)
+			hasDeprecated: dep.has
+			deprecatedMsg: dep.msg
+			info: fn
+		})
+	}
+	SortPreparedFuncs(var prepFuncs)
+
+	// Check for duplicate exported type names and function symbols, emitting source-mapped errors into `diags`.
+	let seenTypeSyms: Set[String] = []
+	for pe in prepEnums {
+		if seenTypeSyms.Has(pe.tsName) {
+			diags.Push(gen.GenDiagnostic{
+				severity: "error"
+				file: pe.file
+				line: pe.line
+				message: "duplicate exported TypeScript type symbol \"" + pe.tsName + "\""
+			})
+		}
+		seenTypeSyms.Add(pe.tsName)
+	}
+	for ps in prepStructs {
+		if seenTypeSyms.Has(ps.tsName) {
+			diags.Push(gen.GenDiagnostic{
+				severity: "error"
+				file: ps.file
+				line: ps.line
+				message: "duplicate exported TypeScript type symbol \"" + ps.tsName + "\""
+			})
+		}
+		seenTypeSyms.Add(ps.tsName)
+	}
+
+	let seenFuncSyms: Set[String] = []
+	for pf in prepFuncs {
+		if seenFuncSyms.Has(pf.tsName) {
+			diags.Push(gen.GenDiagnostic{
+				severity: "error"
+				file: pf.file
+				line: pf.line
+				message: "duplicate exported TypeScript function symbol \"" + pf.tsName + "\""
+			})
+		}
+		seenFuncSyms.Add(pf.tsName)
+	}
+
+	let modName = opts.moduleName.Trim()
+	let inAmbient = modName.Len() > 0
+	let indent = if inAmbient { "  " } else { "" }
+
+	let blocks: List[String] = []
+	for pe in prepEnums {
+		blocks.Push(RenderEnumDecl(pe, indent, opts, aliases))
+	}
+	for ps in prepStructs {
+		blocks.Push(RenderStructDecl(ps, indent, opts, aliases))
+	}
+
+	let emitEs = match opts.mode {
+		.EsModule | .Both => true
+		.WasmExports => false
+	}
+	let emitWasm = match opts.mode {
+		.WasmExports | .Both => true
+		.EsModule => false
+	}
+
+	if emitEs {
+		for pf in prepFuncs {
+			blocks.Push(RenderEsFunctionDecl(pf, indent, inAmbient, opts, aliases))
+		}
+	}
+
+	if emitWasm {
+		let canEmitInstantiate = !(emitEs && seenFuncSyms.Has("instantiate"))
+		for wb in RenderWasmExportsBlocks(prepFuncs, indent, canEmitInstantiate, opts, aliases) {
+			blocks.Push(wb)
+		}
+	}
+
+	let sb = StringBuilder.New()
+	if opts.emitBanner {
+		sb.Append("// Code generated by lin-community/dts. DO NOT EDIT.\n")
+		if blocks.Len() > 0 || inAmbient {
+			sb.Append("\n")
+		}
+	}
+
+	if inAmbient {
+		sb.Append("declare module \"" + EscapeTsString(modName) + "\" {\n")
+		var bi = 0
+		for b in blocks {
+			if bi > 0 {
+				sb.Append("\n\n")
+			}
+			sb.Append(b)
+			bi += 1
+		}
+		if blocks.Len() > 0 {
+			sb.Append("\n")
+		}
+		sb.Append("}\n")
+		return sb.Build()
+	}
+
+	var bi = 0
+	for b in blocks {
+		if bi > 0 {
+			sb.Append("\n\n")
+		}
+		sb.Append(b)
+		bi += 1
+	}
+	if blocks.Len() > 0 {
+		sb.Append("\n")
+	}
+	sb.Build()
+}
+
+/// Generates a deterministic TypeScript `.d.ts` declaration document from a parsed `std.gen.Snapshot`.
+pub fun Generate(snap: gen.Snapshot, opts: Options) -> String {
+	let diags: List[gen.GenDiagnostic] = []
+	GenerateInternal(snap, opts, diags)
+}
+
+/// Generates a deterministic TypeScript `.d.ts` declaration document using `Options.Default()`.
+pub fun GenerateDefault(snap: gen.Snapshot) -> String {
+	Generate(snap, Options.Default())
+}
+
+/// Parses a `lin inspect --format json` / `std.gen` semantic snapshot JSON string and emits `.d.ts` declarations.
+pub fun GenerateFromJson(snapshotJson: String, opts: Options) -> Result[String, String] {
+	match gen.ParseSnapshot(snapshotJson) {
+		.Ok(snap) => .Ok(Generate(snap, opts))
+		.Err(e) => .Err(e)
+	}
+}
+
+/// Builds a `std.gen.GenOutput` containing the generated `.d.ts` file (`outFileName`, defaulting to `"index.d.ts"`)
+/// and any source-mapped diagnostics (such as duplicate exported function symbols).
+pub fun BuildGenOutput(snap: gen.Snapshot, opts: Options, outFileName: String) -> gen.GenOutput {
+	let diags: List[gen.GenDiagnostic] = []
+	let content = GenerateInternal(snap, opts, diags)
+	var out = gen.GenOutput.New()
+	for d in diags {
+		if d.severity == "error" {
+			out.Error(d.file, d.line, d.message)
+		} else {
+			out.Warning(d.file, d.line, d.message)
+		}
+	}
+	let effName = if outFileName.Trim().Len() > 0 { outFileName.Trim() } else { "index.d.ts" }
+	out.AddFile(effName, content)
+	out
+}
+
+/// Executes the `.d.ts` generator against an explicit `std.gen.GenInput` context, writing outputs and diagnostics.
+/// Returns `0` on success or `1` if snapshot parsing or validation reported an error.
+pub fun RunInput(inp: gen.GenInput, opts: Options, outFileName: String) -> I64 {
+	let snap = match gen.ParseSnapshot(inp.snapshotJson) {
+		.Ok(s) => s
+		.Err(e) => {
+			var errOut = gen.GenOutput.New()
+			errOut.Error("lin.toml", 1, e)
+			return errOut.EmitTo(inp.outputDir, inp.diagOutPath)
+		}
+	}
+	let out = BuildGenOutput(snap, opts, outFileName)
+	out.EmitTo(inp.outputDir, inp.diagOutPath)
+}
+
+fun ParseTargetModeStr(raw: String, fallback: TargetMode) -> TargetMode {
+	match AsciiLower(raw.Trim()) {
+		"es" | "esmodule" | "es-module" | "js" | "mjs" => .EsModule
+		"wasm" | "wasm32" | "wasmexports" | "wasm-exports" => .WasmExports
+		"both" | "all" | "hybrid" => .Both
+		_ => fallback
+	}
+}
+
+fun ParseBoolOverride(raw: String, fallback: Bool) -> Bool {
+	match AsciiLower(raw.Trim()) {
+		"1" | "true" | "yes" | "on" => true
+		"0" | "false" | "no" | "off" => false
+		_ => fallback
+	}
+}
+
+struct CliOverrides {
+	opts: Options
+	outFile: String
+	customSnapPath: String
+	toStdout: Bool
+}
+
+fun ApplyEnvAndArgsOverrides(baseOpts: Options, baseFile: String, args: List[String]) -> CliOverrides {
+	var opts = baseOpts
+	var outFile = if baseFile.Trim().Len() > 0 { baseFile.Trim() } else { "index.d.ts" }
+	var customSnapPath = ""
+	var toStdout = false
+
+	let envMode = os.Env("LIN_DTS_MODE")
+	if envMode.Len() > 0 {
+		opts.mode = ParseTargetModeStr(envMode, opts.mode)
+	}
+	let envI64 = AsciiLower(os.Env("LIN_DTS_I64").Trim())
+	if envI64 == "bigint" {
+		opts.i64AsBigInt = true
+	} else if envI64 == "number" {
+		opts.i64AsBigInt = false
+	}
+	let envMod = os.Env("LIN_DTS_MODULE")
+	if envMod.Len() > 0 {
+		opts.moduleName = envMod
+	}
+	let envFile = os.Env("LIN_DTS_FILE").Trim()
+	if envFile.Len() > 0 {
+		outFile = envFile
+	}
+	let envOnlyTs = os.Env("LIN_DTS_ONLY_TSEXPORT")
+	if envOnlyTs.Len() > 0 {
+		opts.includeAllExportAttrs = !ParseBoolOverride(envOnlyTs, false)
+	}
+	let envPubTypes = os.Env("LIN_DTS_PUB_TYPES")
+	if envPubTypes.Len() > 0 {
+		opts.includePubTypes = ParseBoolOverride(envPubTypes, opts.includePubTypes)
+	}
+
+	var i = 1
+	for i < args.Len() {
+		let a = args[i]
+		if a == "--mode" && i + 1 < args.Len() {
+			opts.mode = ParseTargetModeStr(args[i + 1], opts.mode)
+			i += 2
+		} else if a == "--i64" && i + 1 < args.Len() {
+			let v = AsciiLower(args[i + 1].Trim())
+			if v == "bigint" {
+				opts.i64AsBigInt = true
+			} else if v == "number" {
+				opts.i64AsBigInt = false
+			}
+			i += 2
+		} else if a == "--module" && i + 1 < args.Len() {
+			opts.moduleName = args[i + 1]
+			i += 2
+		} else if (a == "--out" || a == "-o") && i + 1 < args.Len() {
+			outFile = args[i + 1].Trim()
+			i += 2
+		} else if a == "--snapshot" && i + 1 < args.Len() {
+			customSnapPath = args[i + 1].Trim()
+			i += 2
+		} else if a == "--only-ts-export" {
+			opts.includeAllExportAttrs = false
+			i += 1
+		} else if a == "--pub-types" {
+			opts.includePubTypes = true
+			i += 1
+		} else if a == "--readonly" {
+			opts.readonlyFields = true
+			i += 1
+		} else if a == "--no-banner" {
+			opts.emitBanner = false
+			i += 1
+		} else if a == "--stdout" {
+			toStdout = true
+			i += 1
+		} else {
+			i += 1
+		}
+	}
+
+	CliOverrides{
+		opts: opts
+		outFile: outFile
+		customSnapPath: customSnapPath
+		toStdout: toStdout
+	}
+}
+
+/// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `Options` and filename.
+/// Honors `LIN_GEN_*` compiler variables, `LIN_DTS_*` overrides, and standalone CLI flags.
+pub fun RunCliWithOptions(defaultOpts: Options, defaultFileName: String) -> I64 {
+	var inp = gen.ReadInput()
+	let cli = ApplyEnvAndArgsOverrides(defaultOpts, defaultFileName, os.Args())
+	if inp.snapshotJson.Len() == 0 && cli.customSnapPath.Len() > 0 {
+		inp.snapshotPath = cli.customSnapPath
+		inp.snapshotJson = fs.ReadText(cli.customSnapPath)
+	}
+
+	if cli.toStdout || inp.outputDir.Len() == 0 && cli.customSnapPath.Len() > 0 {
+		match GenerateFromJson(inp.snapshotJson, cli.opts) {
+			.Ok(dtsText) => {
+				if cli.toStdout {
+					os.WriteStdout(dtsText)
+					return 0
+				}
+				if fs.WriteText(cli.outFile, dtsText) { return 0 }
+				return 1
+			}
+			.Err(_) => return 1
+		}
+	}
+
+	RunInput(inp, cli.opts, cli.outFile)
+}
+
+/// Standard `pub fun Main() -> I64 { dts.RunCli() }` entrypoint for `lin.toml` `[[generators]]` (`phase = "sem"`).
+pub fun RunCli() -> I64 {
+	RunCliWithOptions(Options.Default(), "index.d.ts")
+}

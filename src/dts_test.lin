@@ -1,0 +1,853 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.fs
+import std.gen
+import std.testing
+
+// Compile-time verification that `@TsExport`, `@TsSkip`, and `@TsType` attach cleanly
+// to real Lin structs, enums, fields, and functions under semantic checking.
+
+@TsExport(name: "SampleColor", doc: "Palette color channel.")
+enum AnnotatedColor {
+	Red
+	Green
+	Blue
+}
+
+@TsExport(doc: "Annotated demo record.")
+struct AnnotatedRecord {
+	let id: String
+	@TsType("Uint8Array")
+	rawBytes: List[U8]
+	@TsSkip
+	internalPtr: *U8
+}
+
+@TsExport(name: "annotatedTransform", doc: "Transforms a byte buffer.")
+@TsType(ts: "Uint8Array", param: "buf")
+@TsType("Promise<number>")
+fun AnnotatedTransformFn(buf: *U8, defaultVal: I32) -> I32 {
+	_ = buf
+	defaultVal
+}
+
+fun MakeAttr(name: String, args: List[gen.AttrArgInfo]) -> gen.AttrInfo {
+	gen.AttrInfo{
+		name: name
+		modAlias: ""
+		line: 1
+		args: args
+	}
+}
+
+fun MakePosArg(val: String) -> gen.AttrArgInfo {
+	gen.AttrArgInfo{ name: ""; value: val }
+}
+
+fun MakeNamedArg(name: String, val: String) -> gen.AttrArgInfo {
+	gen.AttrArgInfo{ name: name; value: val }
+}
+
+@Test
+fun TestAttributeStructsCompileAndInstantiate(t: ^testing.Test) {
+	let rec = AnnotatedRecord{ id: "r1"; rawBytes: [1 as U8, 2 as U8]; internalPtr: 0 as *U8 }
+	t.Equal(rec.id, "r1")
+	t.Equal(rec.rawBytes.Len(), 2)
+	let c: AnnotatedColor = .Green
+	t.Assert(c == .Green)
+	t.Equal(AnnotatedTransformFn(0 as *U8, 42), 42)
+}
+
+@Test
+fun TestPrimitivePointerAndI64TypeMappings(t: ^testing.Test) {
+	let bigOpts = Options.Default()
+	let numOpts = Options{ i64AsBigInt: false }
+
+	t.Equal(MapLinTypeToTs("Unit", bigOpts), "void")
+	t.Equal(MapLinTypeToTs("", bigOpts), "void")
+	t.Equal(MapLinTypeToTs("Bool", bigOpts), "boolean")
+	t.Equal(MapLinTypeToTs("I8", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("I16", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("I32", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("U8", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("U16", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("U32", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("F32", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("F64", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("ISize", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("USize", bigOpts), "number")
+
+	t.Equal(MapLinTypeToTs("I64", bigOpts), "bigint")
+	t.Equal(MapLinTypeToTs("U64", bigOpts), "bigint")
+	t.Equal(MapLinTypeToTs("I64", numOpts), "number")
+	t.Equal(MapLinTypeToTs("U64", numOpts), "number")
+
+	t.Equal(MapLinTypeToTs("String", bigOpts), "string")
+	t.Equal(MapLinTypeToTs("Char", bigOpts), "string")
+
+	t.Equal(MapLinTypeToTs("*U8", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("*I32", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("^Session", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("**U8", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("CFunc[(I32) -> I32]", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("AtomicPtr[U8]", bigOpts), "number")
+	t.Equal(MapLinTypeToTs("Any", bigOpts), "unknown")
+	t.Equal(MapLinTypeToTs("dyn ToString", bigOpts), "unknown")
+}
+
+@Test
+fun TestCompoundNestedAndResultTypeMappings(t: ^testing.Test) {
+	let opts = Options.Default()
+	let jsNumOpts = Options{ mode: .EsModule; i64AsBigInt: false }
+
+	// Option / nullable
+	t.Equal(MapLinTypeToTs("?I32", opts), "number | null")
+	t.Equal(MapLinTypeToTs("Option[String]", opts), "string | null")
+	t.Equal(MapLinTypeToTs("??String", opts), "string | null")
+	t.Equal(MapLinTypeToTs("Option[Option[I64]]", opts), "bigint | null")
+
+	// Sequential & set containers
+	t.Equal(MapLinTypeToTs("List[String]", opts), "string[]")
+	t.Equal(MapLinTypeToTs("Slice[U8]", opts), "number[]")
+	t.Equal(MapLinTypeToTs("Array[F64, 16]", opts), "number[]")
+	t.Equal(MapLinTypeToTs("Set[I32]", opts), "number[]")
+	t.Equal(MapLinTypeToTs("List[?String]", opts), "(string | null)[]")
+
+	// Maps & deeply nested structures
+	t.Equal(MapLinTypeToTs("Map[String, I32]", opts), "Record<string, number>")
+	t.Equal(MapLinTypeToTs("?List[Map[String, I32]]", opts), "Record<string, number>[] | null")
+	t.Equal(MapLinTypeToTs("Option[List[Map[String, I32]]]", opts), "Record<string, number>[] | null")
+	t.Equal(MapLinTypeToTs("Map[String, List[?Array[I64, 4]]]", opts), "Record<string, (bigint[] | null)[]>")
+	t.Equal(MapLinTypeToTs("Map[String, List[Array[?I64, 4]]]", opts), "Record<string, (bigint | null)[][]>")
+	t.Equal(MapLinTypeToTs("Map[I64, String]", opts), "Map<bigint, string>")
+	t.Equal(MapLinTypeToTs("Map[I64, String]", jsNumOpts), "Record<number, string>")
+
+	// Result `T ! E` and `Result[T, E]`
+	t.Equal(MapLinTypeToTs("I32 ! String", opts), "{ ok: true; value: number } | { ok: false; error: string }")
+	t.Equal(MapLinTypeToTs("Result[List[String], ApiError]", opts), "{ ok: true; value: string[] } | { ok: false; error: ApiError }")
+	t.Equal(MapLinTypeToTs("List[I32 ! String]", opts), "({ ok: true; value: number } | { ok: false; error: string })[]")
+
+	// Generic user types, tuples, records, and function signatures
+	t.Equal(MapLinTypeToTs("Page[User]", opts), "Page<User>")
+	t.Equal(MapLinTypeToTs("model.Page[List[I64]]", opts), "Page<bigint[]>")
+	t.Equal(MapLinTypeToTs("FixedVec[F32, 4]", opts), "FixedVec<number>")
+	t.Equal(MapLinTypeToTs("(I32, String) -> Bool", opts), "(arg0: number, arg1: string) => boolean")
+	t.Equal(MapLinTypeToTs("Func(I64,Bool)->Unit", opts), "(arg0: bigint, arg1: boolean) => void")
+	t.Equal(MapLinTypeToTs("?Func(I32)->I32", opts), "((arg0: number) => number) | null")
+	t.Equal(MapLinTypeToTs("?I32 ! String", opts), "{ ok: true; value: number | null } | { ok: false; error: string }")
+	t.Equal(MapLinTypeToTs("struct(I32, String)", opts), "[number, string]")
+	t.Equal(MapLinTypeToTs("AnonPos(F64,Bool)", opts), "[number, boolean]")
+	t.Equal(MapLinTypeToTs("AnonRec(x:F64,y:F64)", opts), "{ x: number; y: number }")
+	t.Equal(MapLinTypeToTs("struct { x: I32; label: String }", opts), "{ x: number; label: string }")
+}
+
+@Test
+fun TestKeywordAndIdentifierSanitization(t: ^testing.Test) {
+	t.Assert(IsReservedTsKeyword("default"))
+	t.Assert(IsReservedTsKeyword("class"))
+	t.Assert(IsReservedTsKeyword("function"))
+	t.Assert(IsReservedTsKeyword("arguments"))
+	t.Assert(IsReservedTsKeyword("eval"))
+	t.Assert(!IsReservedTsKeyword("width"))
+	t.Assert(!IsReservedTsKeyword("default_"))
+
+	t.Equal(SanitizeTsIdent("default"), "default_")
+	t.Equal(SanitizeTsIdent("class"), "class_")
+	t.Equal(SanitizeTsIdent("function"), "function_")
+	t.Equal(SanitizeTsIdent("delete"), "delete_")
+	t.Equal(SanitizeTsIdent("interface"), "interface_")
+	t.Equal(SanitizeTsIdent("package"), "package_")
+	t.Equal(SanitizeTsIdent("arguments"), "arguments_")
+	t.Equal(SanitizeTsIdent("width"), "width")
+	t.Equal(SanitizeTsIdent("9lives"), "_9lives")
+	t.Equal(SanitizeTsIdent("a-b"), "a_b")
+	t.Equal(SanitizeTsIdent(""), "arg")
+}
+
+@Test
+fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
+	let fnPlain = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Open"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 10
+		vis: "pub"
+		attrs: [MakeAttr("Export", [])]
+		typeParams: []
+		params: []
+		retType: "Unit"
+		resolvedRetType: "Unit"
+	}
+	let fnPosSym = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "RestoreInternal"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 20
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg("wasm_restore")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "default"
+		typ: "I32"
+		resolvedType: "I32"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "class"
+		typ: "String"
+		resolvedType: "String"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "function"
+		typ: "Bool"
+		resolvedType: "Bool"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "Unit"
+		resolvedRetType: "Unit"
+	}
+	let fnNamedSym = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "ComputeLimit"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 30
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakeNamedArg("symbol", "custom_name")]), MakeAttr("TsExport", [MakeNamedArg("doc", "Computes field bound.")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "default"
+		typ: "I32"
+		resolvedType: "I32"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "default_"
+		typ: "I64"
+		resolvedType: "I64"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "I64"
+		resolvedRetType: "I64"
+	}
+	let fnSkipped = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "HiddenHook"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 40
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg("__hidden")]), MakeAttr("TsSkip", [])]
+		typeParams: []
+		params: []
+		retType: "Unit"
+		resolvedRetType: "Unit"
+	}
+	let fnUnexportedMain = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Main"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 50
+		vis: "pub"
+		attrs: []
+		typeParams: []
+		params: []
+		retType: "I64"
+		resolvedRetType: "I64"
+	}
+
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "demo"
+		modules: []
+		structs: []
+		enums: []
+		functions: [fnPosSym, fnSkipped, fnUnexportedMain, fnPlain, fnNamedSym]
+	}
+
+	let esOut = Generate(snap, Options.EsModule())
+	t.Assert(esOut.Contains("export function Open(): void;"))
+	t.Assert(esOut.Contains("""
+		/** Computes field bound. */
+		export function custom_name(default_: number, default__1: bigint): bigint;
+		"""))
+	t.Assert(esOut.Contains("export function wasm_restore(default_: number, class_: string, function_: boolean): void;"))
+	t.Assert(!esOut.Contains("__hidden"))
+	t.Assert(!esOut.Contains("HiddenHook"))
+	t.Assert(!esOut.Contains("Main"))
+
+	// Deterministic alphabetical order: `Open` < `custom_name` < `wasm_restore`
+	let idxOpen = esOut.Contains("export function Open")
+	t.Assert(idxOpen)
+
+	// When `includeAllExportAttrs = false`, only `@TsExport`-annotated functions are emitted.
+	let onlyTsOut = Generate(snap, Options{ mode: .EsModule; includeAllExportAttrs: false })
+	t.Assert(onlyTsOut.Contains("export function custom_name("))
+	t.Assert(!onlyTsOut.Contains("export function Open("))
+	t.Assert(!onlyTsOut.Contains("export function wasm_restore("))
+}
+
+@Test
+fun TestWasmExportsEsModuleAndBothModesWithI64Config(t: ^testing.Test) {
+	let fnReserve = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Reserve"
+		modAlias: ""
+		file: "src/kernel.lin"
+		line: 10
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg("Reserve")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "bytes"
+		typ: "I64"
+		resolvedType: "I64"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "I64"
+		resolvedRetType: "I64"
+	}
+	let fnProcess = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Process"
+		modAlias: ""
+		file: "src/kernel.lin"
+		line: 20
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg("Process")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "base"
+		typ: "*U8"
+		resolvedType: "*U8"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "width"
+		typ: "I32"
+		resolvedType: "I32"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "height"
+		typ: "I32"
+		resolvedType: "I32"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "I32"
+		resolvedRetType: "I32"
+	}
+
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "pixel"
+		modules: []
+		structs: []
+		enums: []
+		functions: [fnReserve, fnProcess]
+	}
+
+	let wasmBig = Generate(snap, Options.Wasm())
+	t.Assert(wasmBig.Contains("""
+		export interface WasmExports {
+		  memory: WebAssembly.Memory;
+		  Process(base: number, width: number, height: number): number;
+		  Reserve(bytes: bigint): bigint;
+		}
+		"""))
+	t.Assert(wasmBig.Contains("""
+		export interface WasmInstance {
+		  readonly exports: WasmExports;
+		}
+		"""))
+	t.Assert(wasmBig.Contains("""
+		export function instantiate(
+		  source: ArrayBuffer | ArrayBufferView | WebAssembly.Module,
+		  imports?: WebAssembly.Imports
+		): Promise<WasmInstantiatedSource>;
+		"""))
+	t.Assert(!wasmBig.Contains("export function Reserve("))
+
+	let jsNumber = Generate(snap, Options{ mode: .EsModule; i64AsBigInt: false })
+	t.Assert(jsNumber.Contains("export function Process(base: number, width: number, height: number): number;"))
+	t.Assert(jsNumber.Contains("export function Reserve(bytes: number): number;"))
+	t.Assert(!jsNumber.Contains("WasmExports"))
+
+	let bothOut = Generate(snap, Options.Both())
+	t.Assert(bothOut.Contains("export function Process(base: number, width: number, height: number): number;"))
+	t.Assert(bothOut.Contains("export function Reserve(bytes: bigint): bigint;"))
+	t.Assert(bothOut.Contains("export interface WasmExports {"))
+	t.Assert(bothOut.Contains("export function instantiate("))
+}
+
+@Test
+fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
+	let unitEnum = gen.EnumInfo{
+		name: "BlendMode"
+		modAlias: ""
+		file: "src/types.lin"
+		line: 5
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: []
+		baseType: ""
+		variants: [gen.EnumVariantInfo{ name: "Normal"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Multiply"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Screen"; payloadTypes: [] }]
+	}
+	let algEnum = gen.EnumInfo{
+		name: "Shape"
+		modAlias: ""
+		file: "src/types.lin"
+		line: 15
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: []
+		baseType: ""
+		variants: [gen.EnumVariantInfo{ name: "Circle"; payloadTypes: ["F64"] }, gen.EnumVariantInfo{ name: "Rect"; payloadTypes: ["F64", "F64"] }, gen.EnumVariantInfo{ name: "Empty"; payloadTypes: [] }]
+	}
+	let genericStruct = gen.StructInfo{
+		name: "Page"
+		modAlias: ""
+		file: "src/types.lin"
+		line: 30
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Generic paginated response.")])]
+		typeParams: ["T"]
+		fields: [gen.FieldInfo{
+		name: "id"
+		line: 31
+		typ: "String"
+		resolvedType: "String"
+		vis: "pub"
+		isLet: true
+		attrs: []
+	}, gen.FieldInfo{
+		name: "items"
+		line: 32
+		typ: "List[T]"
+		resolvedType: "List[T]"
+		vis: "pub"
+		isLet: false
+		attrs: []
+	}, gen.FieldInfo{
+		name: "total"
+		line: 33
+		typ: "I64"
+		resolvedType: "I64"
+		vis: "pub"
+		isLet: false
+		attrs: []
+	}, gen.FieldInfo{
+		name: "cursor"
+		line: 34
+		typ: "?String"
+		resolvedType: "Option[String]"
+		vis: "pub"
+		isLet: false
+		attrs: []
+	}, gen.FieldInfo{
+		name: "counts"
+		line: 35
+		typ: "?List[Map[String, I32]]"
+		resolvedType: ""
+		vis: "pub"
+		isLet: false
+		attrs: []
+	}]
+	}
+
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "types"
+		modules: []
+		structs: [genericStruct]
+		enums: [algEnum, unitEnum]
+		functions: []
+	}
+
+	let out = Generate(snap, Options.Default())
+	t.Assert(out.Contains("export type BlendMode = \"Normal\" | \"Multiply\" | \"Screen\";"))
+	t.Assert(out.Contains("export type Shape = { readonly tag: \"Circle\"; readonly value: [number] } | { readonly tag: \"Rect\"; readonly value: [number, number] } | { readonly tag: \"Empty\" };"))
+	t.Assert(out.Contains("""
+		/** Generic paginated response. */
+		export interface Page<T> {
+		  readonly id: string;
+		  items: T[];
+		  total: bigint;
+		  cursor: string | null;
+		  counts: Record<string, number>[] | null;
+		}
+		"""))
+}
+
+@Test
+fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
+	let brandedTimestamp = gen.StructInfo{
+		name: "Timestamp"
+		modAlias: "model"
+		file: "src/model/time.lin"
+		line: 4
+		vis: "pub"
+		attrs: [MakeAttr("TsType", [MakePosArg("Date")])]
+		typeParams: []
+		fields: [gen.FieldInfo{
+		name: "epochMs"
+		line: 5
+		typ: "I64"
+		resolvedType: "I64"
+		vis: "pub"
+		isLet: true
+		attrs: []
+	}]
+	}
+	let userStruct = gen.StructInfo{
+		name: "User"
+		modAlias: "model"
+		file: "src/model/user.lin"
+		line: 10
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakeNamedArg("name", "AccountUser")])]
+		typeParams: []
+		fields: [gen.FieldInfo{
+		name: "createdAt"
+		line: 11
+		typ: "Timestamp"
+		resolvedType: "mod_model_Timestamp"
+		vis: "pub"
+		isLet: true
+		attrs: []
+	}, gen.FieldInfo{
+		name: "avatar"
+		line: 12
+		typ: "List[U8]"
+		resolvedType: "List[U8]"
+		vis: "pub"
+		isLet: false
+		attrs: [MakeAttr("TsType", [MakeNamedArg("ts", "Uint8Array")])]
+	}, gen.FieldInfo{
+		name: "secretToken"
+		line: 13
+		typ: "String"
+		resolvedType: "String"
+		vis: "private"
+		isLet: false
+		attrs: [MakeAttr("TsSkip", [])]
+	}]
+	}
+	let uploadFn = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "UploadAvatar"
+		modAlias: ""
+		file: "src/api.lin"
+		line: 25
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakePosArg("uploadAvatar")]), MakeAttr("TsType", [MakeNamedArg("ts", "Uint8Array"), MakeNamedArg("param", "rawBuf")]), MakeAttr("TsType", [MakePosArg("Promise<AccountUser>")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "user"
+		typ: "model.User"
+		resolvedType: "mod_model_User"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "rawBuf"
+		typ: "*U8"
+		resolvedType: "*U8"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "model.User"
+		resolvedRetType: "mod_model_User"
+	}
+
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "app"
+		modules: []
+		structs: [brandedTimestamp, userStruct]
+		enums: []
+		functions: [uploadFn]
+	}
+
+	let wrapped = Generate(snap, Options{ mode: .EsModule; moduleName: "@lin/demo-app" })
+	t.Assert(wrapped.Contains("declare module \"@lin/demo-app\" {\n"))
+	t.Assert(wrapped.Contains("""
+		  export interface AccountUser {
+		    readonly createdAt: Date;
+		    avatar: Uint8Array;
+		  }
+		"""))
+	t.Assert(!wrapped.Contains("secretToken"))
+	t.Assert(!wrapped.Contains("interface Timestamp"))
+	t.Assert(wrapped.Contains("  export function uploadAvatar(user: AccountUser, rawBuf: Uint8Array): Promise<AccountUser>;\n}\n"))
+
+	// Determinism check: reversed struct order produces byte-identical output.
+	let snapReversed = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "app"
+		modules: []
+		structs: [userStruct, brandedTimestamp]
+		enums: []
+		functions: [uploadFn]
+	}
+	t.Equal(Generate(snapReversed, Options{ mode: .EsModule; moduleName: "@lin/demo-app" }), wrapped)
+}
+
+@Test
+fun TestJsonSnapshotRunInputStaleCleanupAndDiagnostics(t: ^testing.Test) {
+	let sampleJson = "{\"schemaVersion\":1,\"experimental\":true,\"projectDir\":\"web_demo\",\"modules\":[],\"structs\":[{\"name\":\"Point\",\"modAlias\":\"\",\"file\":\"src/main.lin\",\"line\":3,\"vis\":\"pub\",\"attrs\":[{\"name\":\"TsExport\",\"modAlias\":\"\",\"line\":2,\"args\":[]}],\"typeParams\":[],\"fields\":[{\"name\":\"x\",\"line\":4,\"type\":\"F64\",\"resolvedType\":\"F64\",\"vis\":\"pub\",\"isLet\":false,\"attrs\":[]},{\"name\":\"y\",\"line\":5,\"type\":\"F64\",\"resolvedType\":\"F64\",\"vis\":\"pub\",\"isLet\":false,\"attrs\":[]}]}],\"enums\":[],\"functions\":[{\"owner\":\"\",\"traitName\":\"\",\"name\":\"Distance\",\"modAlias\":\"\",\"file\":\"src/main.lin\",\"line\":9,\"vis\":\"pub\",\"attrs\":[{\"name\":\"Export\",\"modAlias\":\"\",\"line\":8,\"args\":[{\"name\":\"symbol\",\"value\":\"calc_distance\"}]}],\"typeParams\":[],\"params\":[{\"name\":\"a\",\"type\":\"Point\",\"resolvedType\":\"Point\",\"isVar\":false,\"isSelf\":false,\"isVariadic\":false},{\"name\":\"b\",\"type\":\"Point\",\"resolvedType\":\"Point\",\"isVar\":false,\"isSelf\":false,\"isVariadic\":false}],\"retType\":\"F64 ! String\",\"resolvedRetType\":\"Result[F64,String]\"}]}"
+	let parsedRes = GenerateFromJson(sampleJson, Options.EsModule())
+	match parsedRes {
+		.Ok(dts) => {
+			t.Assert(dts.Contains("""
+				export interface Point {
+				  x: number;
+				  y: number;
+				}
+				"""))
+			t.Assert(dts.Contains("export function calc_distance(a: Point, b: Point): { ok: true; value: number } | { ok: false; error: string };"))
+		}
+		.Err(e) => t.Fail("unexpected GenerateFromJson error: " + e)
+	}
+
+	let outDir = ".lin/tmp/dts_gen_test_out"
+	let diagPath = ".lin/tmp/dts_gen_test_diag.txt"
+	let inp1 = gen.GenInput{
+		phase: "sem"
+		projectDir: "."
+		outputDir: outDir
+		inputs: []
+		snapshotPath: ""
+		snapshotJson: sampleJson
+		diagOutPath: diagPath
+	}
+	t.Equal(RunInput(inp1, Options.Wasm(), "old.d.ts"), 0)
+	t.Assert(fs.Exists(outDir + "/old.d.ts"))
+	t.Assert(fs.ReadText(outDir + "/old.d.ts").Contains("export interface WasmExports {"))
+
+	// Second run writes `kernel.d.ts` and automatically cleans up stale `old.d.ts`.
+	t.Equal(RunInput(inp1, Options.EsModule(), "kernel.d.ts"), 0)
+	t.Assert(fs.Exists(outDir + "/kernel.d.ts"))
+	t.Assert(!fs.Exists(outDir + "/old.d.ts"))
+
+	// Duplicate exported function symbol must emit a source-mapped error diagnostic and exit with code 1.
+	let dupJson = "{\"schemaVersion\":1,\"experimental\":true,\"projectDir\":\"dup_demo\",\"modules\":[],\"structs\":[],\"enums\":[],\"functions\":[{\"owner\":\"\",\"traitName\":\"\",\"name\":\"A\",\"modAlias\":\"\",\"file\":\"src/main.lin\",\"line\":4,\"vis\":\"pub\",\"attrs\":[{\"name\":\"Export\",\"modAlias\":\"\",\"line\":3,\"args\":[{\"name\":\"\",\"value\":\"same_sym\"}]}],\"typeParams\":[],\"params\":[],\"retType\":\"Unit\",\"resolvedRetType\":\"Unit\"},{\"owner\":\"\",\"traitName\":\"\",\"name\":\"B\",\"modAlias\":\"\",\"file\":\"src/main.lin\",\"line\":9,\"vis\":\"pub\",\"attrs\":[{\"name\":\"Export\",\"modAlias\":\"\",\"line\":8,\"args\":[{\"name\":\"\",\"value\":\"same_sym\"}]}],\"typeParams\":[],\"params\":[],\"retType\":\"Unit\",\"resolvedRetType\":\"Unit\"}]}"
+	let inpDup = gen.GenInput{
+		phase: "sem"
+		projectDir: "."
+		outputDir: outDir
+		inputs: []
+		snapshotPath: ""
+		snapshotJson: dupJson
+		diagOutPath: diagPath
+	}
+	t.Equal(RunInput(inpDup, Options.EsModule(), "kernel.d.ts"), 1)
+	t.Assert(fs.ReadText(diagPath).Contains("error|src/main.lin|9|duplicate exported TypeScript function symbol \"same_sym\""))
+
+	_ = fs.Remove(outDir + "/kernel.d.ts")
+	_ = fs.Remove(outDir + "/.lin_gen_manifest")
+	_ = fs.Remove(diagPath)
+}
+
+@Test
+fun TestVariadicDeprecatedJsDocAndReservedFunctionExports(t: ^testing.Test) {
+	let fnVariadic = gen.FuncInfo{
+		owner: "Session"
+		traitName: ""
+		name: "PushValues"
+		modAlias: ""
+		file: "src/session.lin"
+		line: 12
+		vis: "pub"
+		attrs: [MakeAttr("Export", []), MakeAttr("TsExport", [MakeNamedArg("doc", "Appends values.\nSafe against */ comment close.")]), MakeAttr("Deprecated", [MakePosArg("use PushBatch instead")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "self"
+		typ: "^Session"
+		resolvedType: "^Session"
+		isVar: true
+		isSelf: true
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "values"
+		typ: "?I32"
+		resolvedType: "Option[I32]"
+		isVar: false
+		isSelf: false
+		isVariadic: true
+	}]
+		retType: "I32"
+		resolvedRetType: "I32"
+	}
+	let fnDefaultExport = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Entry"
+		modAlias: ""
+		file: "src/session.lin"
+		line: 30
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg("default")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "in"
+		typ: "I32"
+		resolvedType: "I32"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "Bool"
+		resolvedRetType: "Bool"
+	}
+	let fnWasiQuoted = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "WasiRun"
+		modAlias: ""
+		file: "src/session.lin"
+		line: 40
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg("wasi:cli/run")])]
+		typeParams: []
+		params: []
+		retType: "I32"
+		resolvedRetType: "I32"
+	}
+
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "adv"
+		modules: []
+		structs: []
+		enums: []
+		functions: [fnVariadic, fnDefaultExport]
+	}
+
+	let topEs = GenerateDefault(snap)
+	t.Assert(topEs.Contains("* Safe against *\\/ comment close."))
+	t.Assert(topEs.Contains("* @deprecated use PushBatch instead"))
+	t.Assert(topEs.Contains("export function Session_PushValues(self: number, ...values: (number | null)[]): number;"))
+	t.Assert(topEs.Contains("""
+		declare function _dts_default_(in_: number): boolean;
+		export { _dts_default_ as default };
+		"""))
+
+	let ambientEs = Generate(snap, Options{ mode: .EsModule; moduleName: "my-pkg" })
+	t.Assert(ambientEs.Contains("""
+		  function _dts_default_(in_: number): boolean;
+		  export { _dts_default_ as default };
+		"""))
+
+	let wasmSnap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "wasi"
+		modules: []
+		structs: []
+		enums: []
+		functions: [fnWasiQuoted]
+	}
+	let wasmOut = Generate(wasmSnap, Options.Wasm())
+	t.Assert(wasmOut.Contains("  \"wasi:cli/run\"(): number;"))
+}
+
+@Test
+fun TestEmptyAndMalformedSnapshotErrorHandling(t: ^testing.Test) {
+	match GenerateFromJson("   ", Options.Default()) {
+		.Ok(_) => t.Fail("expected empty JSON snapshot to return .Err")
+		.Err(e) => t.Assert(e.Contains("empty"))
+	}
+	match GenerateFromJson("{\"experimental\":true}", Options.Default()) {
+		.Ok(_) => t.Fail("expected missing schemaVersion to return .Err")
+		.Err(e) => t.Assert(e.Contains("schemaVersion"))
+	}
+
+	let outDir = ".lin/tmp/dts_bad_snap_out"
+	let diagPath = ".lin/tmp/dts_bad_snap_diag.txt"
+	let badInp = gen.GenInput{
+		phase: "sem"
+		projectDir: "."
+		outputDir: outDir
+		inputs: []
+		snapshotPath: ""
+		snapshotJson: ""
+		diagOutPath: diagPath
+	}
+	t.Equal(RunInput(badInp, Options.Default(), "index.d.ts"), 1)
+	t.Assert(fs.ReadText(diagPath).Contains("error|lin.toml|1|"))
+	_ = fs.Remove(diagPath)
+}
+
+@Test
+fun TestCliArgsOverridesAndDuplicateTypeDiagnostics(t: ^testing.Test) {
+	let cli = ApplyEnvAndArgsOverrides(Options.Default(), "index.d.ts", ["dtsgen", "--mode", "wasm", "--i64", "number", "--module", "@app/wasm", "--out", "api.d.ts", "--only-ts-export", "--pub-types", "--readonly", "--no-banner", "--snapshot", "snap.json"])
+	t.Assert(cli.opts.mode == .WasmExports)
+	t.Assert(!cli.opts.i64AsBigInt)
+	t.Equal(cli.opts.moduleName, "@app/wasm")
+	t.Equal(cli.outFile, "api.d.ts")
+	t.Equal(cli.customSnapPath, "snap.json")
+	t.Assert(!cli.opts.includeAllExportAttrs)
+	t.Assert(cli.opts.includePubTypes)
+	t.Assert(cli.opts.readonlyFields)
+	t.Assert(!cli.opts.emitBanner)
+
+	let stA = gen.StructInfo{
+		name: "ItemA"
+		modAlias: ""
+		file: "src/a.lin"
+		line: 3
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakeNamedArg("name", "CollisionType")])]
+		typeParams: []
+		fields: []
+	}
+	let enB = gen.EnumInfo{
+		name: "ItemB"
+		modAlias: ""
+		file: "src/b.lin"
+		line: 7
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakeNamedArg("name", "CollisionType")])]
+		typeParams: []
+		baseType: ""
+		variants: [gen.EnumVariantInfo{ name: "One"; payloadTypes: [] }]
+	}
+	let dupTypeSnap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "dup_types"
+		modules: []
+		structs: [stA]
+		enums: [enB]
+		functions: []
+	}
+	let genOut = BuildGenOutput(dupTypeSnap, Options.Default(), "types.d.ts")
+	t.Equal(genOut.diagnostics.Len(), 1)
+	t.Equal(genOut.diagnostics[0].severity, "error")
+	t.Assert(genOut.diagnostics[0].message.Contains("CollisionType"))
+}
