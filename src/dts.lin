@@ -1298,13 +1298,11 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	}
 
 	let emitEs = match opts.mode {
-
 		.EsModule | .Both => true
 		.WasmExports => false
 	}
 
 	let emitWasm = match opts.mode {
-
 		.WasmExports | .Both => true
 		.EsModule => false
 	}
