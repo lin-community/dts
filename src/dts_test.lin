@@ -851,3 +851,332 @@ fun TestCliArgsOverridesAndDuplicateTypeDiagnostics(t: ^testing.Test) {
 	t.Equal(genOut.diagnostics[0].severity, "error")
 	t.Assert(genOut.diagnostics[0].message.Contains("CollisionType"))
 }
+
+fun MakeFieldInfo(name: String, typ: String, vis: String, isLet: Bool, attrs: List[gen.AttrInfo]) -> gen.FieldInfo {
+	gen.FieldInfo{
+		name: name
+		line: 1
+		typ: typ
+		resolvedType: typ
+		vis: vis
+		isLet: isLet
+		attrs: attrs
+	}
+}
+
+@Test
+fun TestAdditionalTypeMappingEdgeCases(t: ^testing.Test) {
+	let opts = Options.Default()
+	let numOpts = Options{ i64AsBigInt: false }
+
+	t.Equal(MapLinTypeToTs("Slice[?I32]", opts), "(number | null)[]")
+	t.Equal(MapLinTypeToTs("Set[?String]", opts), "(string | null)[]")
+	t.Equal(MapLinTypeToTs("?Result[I32, String]", opts), "{ ok: true; value: number } | { ok: false; error: string } | null")
+	t.Equal(MapLinTypeToTs("?Func(I64,Bool)->Unit", opts), "((arg0: bigint, arg1: boolean) => void) | null")
+	t.Equal(MapLinTypeToTs("(A, B) -> (C) -> D", opts), "(arg0: A, arg1: B) => (arg0: C) => D")
+	t.Equal(MapLinTypeToTs("(I32 ! String)", opts), "{ ok: true; value: number } | { ok: false; error: string }")
+
+	t.Equal(MapLinTypeToTs("Box[T, 8, @c:Int]", opts), "Box<T>")
+	t.Equal(MapLinTypeToTs("Pair[Foo, Bar]", opts), "Pair<Foo, Bar>")
+	t.Equal(MapLinTypeToTs("mod_a.mod_b.Foo[Bar]", opts), "Foo<Bar>")
+	t.Equal(MapLinTypeToTs("Map[?I64, String]", opts), "Map<bigint | null, string>")
+	t.Equal(MapLinTypeToTs("Map[Bool, String]", opts), "Map<boolean, string>")
+	t.Equal(MapLinTypeToTs("Map[I64, String]", numOpts), "Record<number, string>")
+
+	t.Equal(MapLinTypeToTs("struct()", opts), "void")
+	t.Equal(MapLinTypeToTs("struct { }", opts), "Record<string, never>")
+	t.Equal(MapLinTypeToTs("AnonRec(x:?I64)", opts), "{ x: bigint | null }")
+	t.Equal(MapLinTypeToTs("AnonRec(a-b:String, n:?I64)", opts), "{ \"a-b\": string; n: bigint | null }")
+	t.Equal(MapLinTypeToTs("AnonPos()", opts), "void")
+	t.Equal(MapLinTypeToTs("AnonRec()", opts), "Record<string, never>")
+	t.Equal(MapLinTypeToTs("Result[I32]", opts), "{ ok: true; value: number } | { ok: false; error: unknown }")
+
+	t.Equal(MapLinTypeToTs("var I32", opts), "number")
+	t.Equal(MapLinTypeToTs("Never", opts), "never")
+	t.Equal(MapLinTypeToTs("List[I64]", numOpts), "number[]")
+	t.Equal(MapLinTypeToTs("Option[I64]", numOpts), "number | null")
+	t.Equal(MapLinTypeToTs("Option[Option[I64]]", opts), "bigint | null")
+	// Unterminated generic/bracket input falls back safely without panicking
+	t.Equal(MapLinTypeToTs("List[", opts), "List[")
+	t.Equal(MapLinTypeToTs("(I32", opts), "(I32")
+}
+
+@Test
+fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
+	let hiddenStruct = gen.StructInfo{
+		name: "HiddenStruct"
+		modAlias: ""
+		file: "src/a.lin"
+		line: 2
+		vis: "pub"
+		attrs: [MakeAttr("TsSkip", [])]
+		typeParams: []
+		fields: []
+	}
+	let pubStruct = gen.StructInfo{
+		name: "PubRecord"
+		modAlias: ""
+		file: "src/a.lin"
+		line: 6
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Public record.")])]
+		typeParams: ["T", " U: Eq ", "  "]
+		fields: [MakeFieldInfo("id", "I64", "pub", true, []), MakeFieldInfo("secret", "String", "private", false, []), MakeFieldInfo("internalRef", "I32", "pub", false, [MakeAttr("TsSkip", [])]), MakeFieldInfo("legacy", "Bool", "pub", false, [MakeAttr("Deprecated", [MakePosArg("use id")])])]
+	}
+	let emptyStruct = gen.StructInfo{
+		name: "EmptyStruct"
+		modAlias: ""
+		file: "src/a.lin"
+		line: 20
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: []
+		fields: []
+	}
+	let overrideStruct = gen.StructInfo{
+		name: "OverrideStruct"
+		modAlias: ""
+		file: "src/a.lin"
+		line: 24
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", []), MakeAttr("TsType", [MakePosArg("Date")])]
+		typeParams: []
+		fields: []
+	}
+	let plainPubStruct = gen.StructInfo{
+		name: "PlainPubStruct"
+		modAlias: ""
+		file: "src/a.lin"
+		line: 28
+		vis: "pub"
+		attrs: []
+		typeParams: []
+		fields: [MakeFieldInfo("x", "I32", "pub", false, [])]
+	}
+	let privateStruct = gen.StructInfo{
+		name: "PrivateStruct"
+		modAlias: ""
+		file: "src/a.lin"
+		line: 32
+		vis: "private"
+		attrs: []
+		typeParams: []
+		fields: [MakeFieldInfo("x", "I32", "pub", false, [])]
+	}
+	let emptyEnum = gen.EnumInfo{
+		name: "EmptyEnum"
+		modAlias: ""
+		file: "src/b.lin"
+		line: 3
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: []
+		baseType: ""
+		variants: []
+	}
+	let overrideEnum = gen.EnumInfo{
+		name: "OverrideEnum"
+		modAlias: ""
+		file: "src/b.lin"
+		line: 7
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", []), MakeAttr("TsType", [MakeNamedArg("ts", "string | number")])]
+		typeParams: ["T"]
+		baseType: ""
+		variants: [gen.EnumVariantInfo{ name: "A"; payloadTypes: [] }]
+	}
+	let genericEnum = gen.EnumInfo{
+		name: "Maybe"
+		modAlias: ""
+		file: "src/b.lin"
+		line: 12
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: ["T", " "]
+		baseType: ""
+		variants: [gen.EnumVariantInfo{ name: "Some"; payloadTypes: ["T"] }, gen.EnumVariantInfo{ name: "None"; payloadTypes: [] }]
+	}
+	let hiddenFn = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "HiddenFn"
+		modAlias: ""
+		file: "src/c.lin"
+		line: 3
+		vis: "pub"
+		attrs: [MakeAttr("Export", []), MakeAttr("TsSkip", [])]
+		typeParams: []
+		params: []
+		retType: "Unit"
+		resolvedRetType: "Unit"
+	}
+	let genericFn = gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Wrap"
+		modAlias: ""
+		file: "src/c.lin"
+		line: 6
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: ["T", "U: Eq"]
+		params: [gen.ParamInfo{
+		name: "value"
+		typ: "T"
+		resolvedType: "T"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "Maybe[T]"
+		resolvedRetType: "Maybe[T]"
+	}
+
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "edge"
+		modules: []
+		structs: [hiddenStruct, pubStruct, emptyStruct, overrideStruct, plainPubStruct, privateStruct]
+		enums: [emptyEnum, overrideEnum, genericEnum]
+		functions: [hiddenFn, genericFn]
+	}
+
+	let out = Generate(snap, Options{ mode: .EsModule; onlyPubFields: true; includePubTypes: true })
+	t.Assert(!out.Contains("HiddenStruct"), "@TsSkip struct must be omitted")
+	t.Assert(!out.Contains("HiddenFn"), "@TsSkip function must be omitted")
+	t.Assert(out.Contains("export type EmptyEnum = never;"), "empty enum must map to never")
+	t.Assert(out.Contains("export type OverrideEnum<T> = string | number;"), "enum @TsType override must emit type alias with generic params")
+	t.Assert(out.Contains("export type OverrideStruct = Date;"), "struct @TsType override must emit type alias")
+	t.Assert(out.Contains("export interface EmptyStruct {}"), "empty struct must emit empty interface")
+	t.Assert(out.Contains("""
+		export interface PlainPubStruct {
+		  x: number;
+		}
+		"""), "includePubTypes must include pub types without @TsExport")
+	t.Assert(!out.Contains("PrivateStruct"), "non-pub type must remain excluded when includePubTypes is true")
+	t.Assert(out.Contains("""
+		/** Public record. */
+		export interface PubRecord<T, U> {
+		  readonly id: bigint;
+		  /** @deprecated use id */
+		  legacy: boolean;
+		}
+		"""), "expected generic params cleanup, readonly let field, deprecated field, private/skip exclusion: " + out)
+	t.Assert(out.Contains("export type Maybe<T> = { readonly tag: \"Some\"; readonly value: [T] } | { readonly tag: \"None\" };"), "generic param decl cleanup for enum")
+	t.Assert(out.Contains("export function Wrap<T, U>(value: T): Maybe<T>;"), "generic function type params")
+	t.Assert(!out.Contains("secret"), "onlyPubFields must omit private field")
+	t.Assert(!out.Contains("internalRef"), "@TsSkip field must be omitted")
+
+	// readonlyFields forces all fields readonly
+	let roOut = Generate(snap, Options{ mode: .EsModule; readonlyFields: true })
+	t.Assert(roOut.Contains("readonly legacy: boolean;"), "readonlyFields must prefix non-let fields")
+}
+
+@Test
+fun TestOptionsPresetsAndBannerOnlyOutput(t: ^testing.Test) {
+	let defaults = Options.Default()
+	t.Assert(defaults.mode == .EsModule)
+	t.Assert(defaults.i64AsBigInt)
+	t.Assert(defaults.includeAllExportAttrs)
+	t.Equal(defaults.moduleName, "")
+	t.Equal(defaults.wasmInterfaceName, "WasmExports")
+	t.Assert(!defaults.readonlyFields)
+	t.Assert(!defaults.onlyPubFields)
+	t.Assert(!defaults.includePubTypes)
+	t.Assert(defaults.emitBanner)
+	t.Assert(Options.EsModule().mode == .EsModule)
+	t.Assert(Options.Wasm().mode == .WasmExports)
+	t.Assert(Options.Both().mode == .Both)
+
+	let empty = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "empty"
+		modules: []
+		structs: []
+		enums: []
+		functions: []
+	}
+	t.Equal(Generate(empty, Options.Default()), "// Code generated by lin-community/dts. DO NOT EDIT.\n")
+	t.Equal(Generate(empty, Options{ emitBanner: false }), "")
+	t.Equal(Generate(empty, Options{ mode: .EsModule; moduleName: "pkg"; emitBanner: false }), "declare module \"pkg\" {\n}\n")
+	t.Equal(Generate(empty, Options{ mode: .WasmExports; emitBanner: false }), """
+		export interface WasmExports {
+		  memory: WebAssembly.Memory;
+		}
+
+		export interface WasmInstance {
+		  readonly exports: WasmExports;
+		}
+
+		export interface WasmInstantiatedSource {
+		  readonly instance: WasmInstance;
+		  readonly module: WebAssembly.Module;
+		}
+
+		export function instantiate(
+		  source: ArrayBuffer | ArrayBufferView | WebAssembly.Module,
+		  imports?: WebAssembly.Imports
+		): Promise<WasmInstantiatedSource>;
+		""" + "\n")
+}
+
+@Bench
+fun BenchMapLinTypeToTs(b: ^testing.Bench) {
+	let opts = Options.Default()
+	b.SetBytes(32)
+	b.Iter(() => { b.Keep(MapLinTypeToTs("?List[Map[String, Result[I64, String]]]", opts)) })
+}
+
+@Bench
+fun BenchGenerateDtsSnapshot(b: ^testing.Bench) {
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "bench"
+		modules: []
+		structs: [gen.StructInfo{
+		name: "BenchRecord"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 4
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Bench record.")])]
+		typeParams: []
+		fields: [MakeFieldInfo("id", "I64", "pub", false, []), MakeFieldInfo("name", "String", "pub", false, []), MakeFieldInfo("tags", "List[String]", "pub", false, []), MakeFieldInfo("counts", "Map[String, I32]", "pub", false, [])]
+	}]
+		enums: [gen.EnumInfo{
+		name: "BenchStatus"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 14
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: []
+		baseType: ""
+		variants: [gen.EnumVariantInfo{ name: "Idle"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Done"; payloadTypes: ["I64"] }]
+	}]
+		functions: [gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Query"
+		modAlias: ""
+		file: "src/main.lin"
+		line: 20
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg("query")])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "limit"
+		typ: "I32"
+		resolvedType: "I32"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "Result[List[BenchRecord], String]"
+		resolvedRetType: "Result[List[BenchRecord], String]"
+	}]
+	}
+	let opts = Options.Default()
+	b.SetBytes(256)
+	b.Iter(() => { b.Keep(Generate(snap, opts)) })
+}
