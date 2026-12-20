@@ -1120,6 +1120,125 @@ fun TestOptionsPresetsAndBannerOnlyOutput(t: ^testing.Test) {
 		""" + "\n")
 }
 
+@Test
+fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
+	// Direct escaping contracts for TypeScript/JS double-quoted string literals.
+	t.Equal(EscapeTsString("plain"), "plain")
+	t.Equal(EscapeTsString("say \"hi\""), "say \\\"hi\\\"")
+	t.Equal(EscapeTsString("a\\b"), "a\\\\b")
+	t.Equal(EscapeTsString("a\nb\rc\td"), "a\\nb\\rc\\td")
+	t.Equal(EscapeTsString("\0\x01\x08\x0B\x0C\x1F\x7F"), "\\u0000\\u0001\\b\\u000b\\f\\u001f\\u007f")
+	t.Equal(EscapeTsString(""), "\\u0085\\u009f")
+	t.Equal(EscapeTsString("x y z"), "x\\u2028y\\u2029z")
+	let templateLike = "`$" + "{expr}`"
+	t.Equal(EscapeTsString(templateLike), templateLike)
+
+	// Direct JSDoc sanitization contracts.
+	t.Equal(SanitizeJsDocText("A\r\nB\rC\nD"), """
+		A
+		B
+		C
+		D
+		""")
+	t.Equal(SanitizeJsDocText("Safe */ and */*/ done"), "Safe *\\/ and *\\/*\\/ done")
+	t.Equal(SanitizeJsDocText("a b c"), """
+		a
+		b
+		c
+		""")
+	t.Equal(SanitizeJsDocText("a\0b\x1Fc\x7Fd\x08e"), "a b c d e")
+	t.Equal(SanitizeJsDocText("ab\tc"), "a b\tc")
+
+	// Generated declarations escape field names, enum tags, module names, and function aliases.
+	let weirdField = "tick`$" + "{x}field"
+	let backtickVariant = "Back`$" + "{x}"
+	let fields: List[gen.FieldInfo] = [MakeFieldInfo("quote\"field", "I32", "pub", false, []), MakeFieldInfo("back\\slash", "I32", "pub", false, []), MakeFieldInfo("line\nbreak", "I32", "pub", false, []), MakeFieldInfo("cr\rfield", "I32", "pub", false, []), MakeFieldInfo("tab\tfield", "I32", "pub", false, []), MakeFieldInfo("nul\0field", "I32", "pub", false, []), MakeFieldInfo("ctl\x1Ffield", "I32", "pub", false, []), MakeFieldInfo("del\x7Ffield", "I32", "pub", false, []), MakeFieldInfo("sep field", "I32", "pub", false, []), MakeFieldInfo("para field", "I32", "pub", false, []), MakeFieldInfo(weirdField, "I32", "pub", false, [])]
+	let variants: List[gen.EnumVariantInfo] = [gen.EnumVariantInfo{ name: "Ok\"Value"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Bad\\Tag"; payloadTypes: ["I32"] }, gen.EnumVariantInfo{ name: "Line\nBreak"; payloadTypes: [] }, gen.EnumVariantInfo{ name: backtickVariant; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Sep Tag"; payloadTypes: [] }]
+	let docText = "Line1\r\nLine2\rClose */ end\nU+2028: next\0ctl"
+	let evilSym = "evil\"name\\next\nline"
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "escape"
+		modules: []
+		structs: [gen.StructInfo{
+		name: "EscapedFields"
+		modAlias: ""
+		file: "src/escape.lin"
+		line: 4
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", docText)])]
+		typeParams: []
+		fields: fields
+	}]
+		enums: [gen.EnumInfo{
+		name: "EscapedEnum"
+		modAlias: ""
+		file: "src/escape.lin"
+		line: 20
+		vis: "pub"
+		attrs: [MakeAttr("TsExport", [])]
+		typeParams: []
+		baseType: ""
+		variants: variants
+	}]
+		functions: [gen.FuncInfo{
+		owner: ""
+		traitName: ""
+		name: "Evil"
+		modAlias: ""
+		file: "src/escape.lin"
+		line: 30
+		vis: "pub"
+		attrs: [MakeAttr("Export", [MakePosArg(evilSym)])]
+		typeParams: []
+		params: []
+		retType: "I32"
+		resolvedRetType: "I32"
+	}]
+	}
+
+	let out = Generate(snap, Options.EsModule())
+	t.Assert(out.Contains("\"quote\\\"field\": number;"), out)
+	t.Assert(out.Contains("\"back\\\\slash\": number;"), out)
+	t.Assert(out.Contains("\"line\\nbreak\": number;"), out)
+	t.Assert(out.Contains("\"cr\\rfield\": number;"), out)
+	t.Assert(out.Contains("\"tab\\tfield\": number;"), out)
+	t.Assert(out.Contains("\"nul\\u0000field\": number;"), out)
+	t.Assert(out.Contains("\"ctl\\u001ffield\": number;"), out)
+	t.Assert(out.Contains("\"del\\u007ffield\": number;"), out)
+	t.Assert(out.Contains("\"sep\\u2028field\": number;"), out)
+	t.Assert(out.Contains("\"para\\u2029field\": number;"), out)
+	t.Assert(out.Contains("\"" + weirdField + "\": number;"), out)
+
+	t.Assert(out.Contains("\"Ok\\\"Value\""), out)
+	t.Assert(out.Contains("{ readonly tag: \"Bad\\\\Tag\"; readonly value: [number] }"), out)
+	t.Assert(out.Contains("\"Line\\nBreak\""), out)
+	t.Assert(out.Contains("\"" + backtickVariant + "\""), out)
+	t.Assert(out.Contains("\"Sep\\u2028Tag\""), out)
+
+	t.Assert(out.Contains("export { _dts_evil_name_next_line as \"evil\\\"name\\\\next\\nline\" };"), out)
+	t.Assert(out.Contains("""
+		/**
+		 * Line1
+		 * Line2
+		 * Close *\\/ end
+		 * U+2028:
+		 * next ctl
+		 */
+		"""), out)
+	t.Assert(!out.Contains("\r"), "generated output must not contain raw CR")
+	t.Assert(!out.Contains("\0"), "generated output must not contain raw NUL")
+	t.Assert(!out.Contains(" "), "generated output must not contain raw U+2028")
+	t.Assert(!out.Contains(" "), "generated output must not contain raw U+2029")
+
+	let modName = "mod\"name\\path\nline sep"
+	let wrapped = Generate(snap, Options{ mode: .EsModule; moduleName: modName })
+	t.Assert(wrapped.Contains("declare module \"mod\\\"name\\\\path\\nline\\u2028sep\" {"), wrapped)
+
+	let wasmOut = Generate(snap, Options.Wasm())
+	t.Assert(wasmOut.Contains("\"evil\\\"name\\\\next\\nline\"(): number;"), wasmOut)
+}
+
 @Bench
 fun BenchMapLinTypeToTs(b: ^testing.Bench) {
 	let opts = Options.Default()

@@ -156,10 +156,30 @@ fun IsAllDigits(s: String) -> Bool {
 	true
 }
 
+fun HexLowerDigit(n: I64) -> U8 {
+	if n < 10 {
+		(48 + n) as U8
+	} else {
+		(97 + n - 10) as U8
+	}
+}
+
+// Appends `\u00HH` for a C0/C1 control byte value in `0..=0x9f`.
+fun AppendHex2Escape(sb: StringBuilder, v: I64) {
+	sb.Append("\\u00")
+	sb.AppendByte(HexLowerDigit(v >> 4 & 15))
+	sb.AppendByte(HexLowerDigit(v & 15))
+}
+
+// Escapes a string for emission inside a double-quoted TypeScript/JavaScript string literal.
+// Escapes quotes, backslashes, line breaks, all C0/C1 control characters, DEL, and Unicode
+// line/paragraph separators U+2028/U+2029; other UTF-8 (including backticks and `${`) is safe
+// inside a double-quoted literal and is preserved verbatim.
 fun EscapeTsString(s: String) -> String {
 	let sb = StringBuilder.New()
+	let n = s.Len()
 	var i = 0
-	for i < s.Len() {
+	for i < n {
 		let b = s.ByteAt(i)
 		if b == b'"' {
 			sb.Append("\\\"")
@@ -171,6 +191,26 @@ fun EscapeTsString(s: String) -> String {
 			sb.Append("\\r")
 		} else if b == b'\t' {
 			sb.Append("\\t")
+		} else if b == 8 as U8 {
+			sb.Append("\\b")
+		} else if b == 12 as U8 {
+			sb.Append("\\f")
+		} else if b < 0x20 as U8 || b == 0x7F as U8 {
+			AppendHex2Escape(sb, b as I64)
+		} else if b == 0xC2 as U8 && i + 1 < n {
+			let b2 = s.ByteAt(i + 1)
+			if b2 >= 0x80 as U8 && b2 <= 0x9F as U8 {
+				AppendHex2Escape(sb, b2 as I64)
+				i += 1
+			} else {
+				sb.AppendByte(b)
+			}
+		} else if b == 0xE2 as U8 && i + 2 < n && s.ByteAt(i + 1) == 0x80 as U8 && s.ByteAt(i + 2) == 0xA8 as U8 {
+			sb.Append("\\u2028")
+			i += 2
+		} else if b == 0xE2 as U8 && i + 2 < n && s.ByteAt(i + 1) == 0x80 as U8 && s.ByteAt(i + 2) == 0xA9 as U8 {
+			sb.Append("\\u2029")
+			i += 2
 		} else {
 			sb.AppendByte(b)
 		}
@@ -179,8 +219,44 @@ fun EscapeTsString(s: String) -> String {
 	sb.Build()
 }
 
+// Normalizes a JSDoc/deprecation comment body: CRLF/CR and U+2028/U+2029 become `\n`, `*/`
+// is defused as `*\/`, and non-printable control characters (except tab/newline) become spaces.
 fun SanitizeJsDocText(s: String) -> String {
-	s.Replace("\r\n", "\n").Replace("\r", "\n").Replace("*/", "*\\/")
+	let sb = StringBuilder.New()
+	let n = s.Len()
+	var i = 0
+	for i < n {
+		let b = s.ByteAt(i)
+		if b == b'\r' {
+			sb.Append("\n")
+			if i + 1 < n && s.ByteAt(i + 1) == b'\n' {
+				i += 1
+			}
+		} else if b == b'*' && i + 1 < n && s.ByteAt(i + 1) == b'/' {
+			sb.Append("*\\/")
+			i += 1
+		} else if b == 0xE2 as U8 && i + 2 < n && s.ByteAt(i + 1) == 0x80 as U8 && s.ByteAt(i + 2) == 0xA8 as U8 {
+			sb.Append("\n")
+			i += 2
+		} else if b == 0xE2 as U8 && i + 2 < n && s.ByteAt(i + 1) == 0x80 as U8 && s.ByteAt(i + 2) == 0xA9 as U8 {
+			sb.Append("\n")
+			i += 2
+		} else if b == 0xC2 as U8 && i + 1 < n {
+			let b2 = s.ByteAt(i + 1)
+			if b2 >= 0x80 as U8 && b2 <= 0x9F as U8 {
+				sb.Append(" ")
+				i += 1
+			} else {
+				sb.AppendByte(b)
+			}
+		} else if b < 0x20 as U8 && b != b'\n' && b != b'\t' || b == 0x7F as U8 {
+			sb.Append(" ")
+		} else {
+			sb.AppendByte(b)
+		}
+		i += 1
+	}
+	sb.Build()
 }
 
 /// Returns `true` if `ident` is a JavaScript or TypeScript reserved keyword or strict-mode restricted binding name.
