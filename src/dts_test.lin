@@ -649,7 +649,7 @@ fun TestJsonSnapshotRunInputStaleCleanupAndDiagnostics(t: ^testing.Test) {
 	}
 	t.Equal(RunInput(inp1, Options.Wasm(), "old.d.ts"), 0)
 	t.Assert(fs.Exists(outDir + "/old.d.ts"))
-	t.Assert(fs.ReadText(outDir + "/old.d.ts").Contains("export interface WasmExports {"))
+	t.Assert((fs.ReadText(outDir + "/old.d.ts").Ok() ?? "").Contains("export interface WasmExports {"))
 
 	// Second run writes `kernel.d.ts` and automatically cleans up stale `old.d.ts`.
 	t.Equal(RunInput(inp1, Options.EsModule(), "kernel.d.ts"), 0)
@@ -668,7 +668,7 @@ fun TestJsonSnapshotRunInputStaleCleanupAndDiagnostics(t: ^testing.Test) {
 		diagOutPath: diagPath
 	}
 	t.Equal(RunInput(inpDup, Options.EsModule(), "kernel.d.ts"), 1)
-	t.Assert(fs.ReadText(diagPath).Contains("error|src/main.lin|9|duplicate exported TypeScript function symbol \"same_sym\""))
+	t.Assert((fs.ReadText(diagPath).Ok() ?? "").Contains("error|src/main.lin|9|duplicate exported TypeScript function symbol \"same_sym\""))
 
 	_ = fs.Remove(outDir + "/kernel.d.ts")
 	_ = fs.Remove(outDir + "/.lin_gen_manifest")
@@ -800,7 +800,7 @@ fun TestEmptyAndMalformedSnapshotErrorHandling(t: ^testing.Test) {
 		diagOutPath: diagPath
 	}
 	t.Equal(RunInput(badInp, Options.Default(), "index.d.ts"), 1)
-	t.Assert(fs.ReadText(diagPath).Contains("error|lin.toml|1|"))
+	t.Assert((fs.ReadText(diagPath).Ok() ?? "").Contains("error|lin.toml|1|"))
 	_ = fs.Remove(diagPath)
 }
 

@@ -1335,10 +1335,13 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	}
 
 	let emitEs = match opts.mode {
+
 		.EsModule | .Both => true
 		.WasmExports => false
 	}
+
 	let emitWasm = match opts.mode {
+
 		.WasmExports | .Both => true
 		.EsModule => false
 	}
@@ -1562,7 +1565,7 @@ pub fun RunCliWithOptions(defaultOpts: Options, defaultFileName: String) -> I64 
 	let cli = ApplyEnvAndArgsOverrides(defaultOpts, defaultFileName, os.Args())
 	if inp.snapshotJson.Len() == 0 && cli.customSnapPath.Len() > 0 {
 		inp.snapshotPath = cli.customSnapPath
-		inp.snapshotJson = fs.ReadText(cli.customSnapPath)
+		inp.snapshotJson = fs.ReadText(cli.customSnapPath).Ok() ?? ""
 	}
 
 	if cli.toStdout || inp.outputDir.Len() == 0 && cli.customSnapPath.Len() > 0 {
@@ -1572,7 +1575,9 @@ pub fun RunCliWithOptions(defaultOpts: Options, defaultFileName: String) -> I64 
 					os.WriteStdout(dtsText)
 					return 0
 				}
-				if fs.WriteText(cli.outFile, dtsText) { return 0 }
+				if let .Ok(_) = fs.WriteText(cli.outFile, dtsText) {
+					return 0
+				}
 				return 1
 			}
 			.Err(_) => return 1
