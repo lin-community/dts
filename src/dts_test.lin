@@ -191,27 +191,27 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 		attrs: [MakeAttr("Export", [MakePosArg("wasm_restore")])]
 		typeParams: []
 		params: [gen.ParamInfo{
-		name: "default"
-		typ: "I32"
-		resolvedType: "I32"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "class"
-		typ: "String"
-		resolvedType: "String"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "function"
-		typ: "Bool"
-		resolvedType: "Bool"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
+			name: "default"
+			typ: "I32"
+			resolvedType: "I32"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}, gen.ParamInfo{
+			name: "class"
+			typ: "String"
+			resolvedType: "String"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}, gen.ParamInfo{
+			name: "function"
+			typ: "Bool"
+			resolvedType: "Bool"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}]
 		retType: "Unit"
 		resolvedRetType: "Unit"
 	}
@@ -226,20 +226,20 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 		attrs: [MakeAttr("Export", [MakeNamedArg("symbol", "custom_name")]), MakeAttr("TsExport", [MakeNamedArg("doc", "Computes field bound.")])]
 		typeParams: []
 		params: [gen.ParamInfo{
-		name: "default"
-		typ: "I32"
-		resolvedType: "I32"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "default_"
-		typ: "I64"
-		resolvedType: "I64"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
+			name: "default"
+			typ: "I32"
+			resolvedType: "I32"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}, gen.ParamInfo{
+			name: "default_"
+			typ: "I64"
+			resolvedType: "I64"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}]
 		retType: "I64"
 		resolvedRetType: "I64"
 	}
@@ -283,10 +283,7 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 
 	let esOut = Generate(snap, Options.EsModule())
 	t.Assert(esOut.Contains("export function Open(): void;"))
-	t.Assert(esOut.Contains("""
-		/** Computes field bound. */
-		export function custom_name(default_: number, default__1: bigint): bigint;
-		"""))
+	t.Assert(esOut.Contains("/** Computes field bound. */\nexport function custom_name(default_: number, default__1: bigint): bigint;"))
 	t.Assert(esOut.Contains("export function wasm_restore(default_: number, class_: string, function_: boolean): void;"))
 	t.Assert(!esOut.Contains("__hidden"))
 	t.Assert(!esOut.Contains("HiddenHook"))
@@ -316,13 +313,13 @@ fun TestWasmExportsEsModuleAndBothModesWithI64Config(t: ^testing.Test) {
 		attrs: [MakeAttr("Export", [MakePosArg("Reserve")])]
 		typeParams: []
 		params: [gen.ParamInfo{
-		name: "bytes"
-		typ: "I64"
-		resolvedType: "I64"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
+			name: "bytes"
+			typ: "I64"
+			resolvedType: "I64"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}]
 		retType: "I64"
 		resolvedRetType: "I64"
 	}
@@ -337,27 +334,27 @@ fun TestWasmExportsEsModuleAndBothModesWithI64Config(t: ^testing.Test) {
 		attrs: [MakeAttr("Export", [MakePosArg("Process")])]
 		typeParams: []
 		params: [gen.ParamInfo{
-		name: "base"
-		typ: "*U8"
-		resolvedType: "*U8"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "width"
-		typ: "I32"
-		resolvedType: "I32"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "height"
-		typ: "I32"
-		resolvedType: "I32"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
+			name: "base"
+			typ: "*U8"
+			resolvedType: "*U8"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}, gen.ParamInfo{
+			name: "width"
+			typ: "I32"
+			resolvedType: "I32"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}, gen.ParamInfo{
+			name: "height"
+			typ: "I32"
+			resolvedType: "I32"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}]
 		retType: "I32"
 		resolvedRetType: "I32"
 	}
@@ -437,46 +434,46 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Generic paginated response.")])]
 		typeParams: ["T"]
 		fields: [gen.FieldInfo{
-		name: "id"
-		line: 31
-		typ: "String"
-		resolvedType: "String"
-		vis: "pub"
-		isLet: true
-		attrs: []
-	}, gen.FieldInfo{
-		name: "items"
-		line: 32
-		typ: "List[T]"
-		resolvedType: "List[T]"
-		vis: "pub"
-		isLet: false
-		attrs: []
-	}, gen.FieldInfo{
-		name: "total"
-		line: 33
-		typ: "I64"
-		resolvedType: "I64"
-		vis: "pub"
-		isLet: false
-		attrs: []
-	}, gen.FieldInfo{
-		name: "cursor"
-		line: 34
-		typ: "?String"
-		resolvedType: "Option[String]"
-		vis: "pub"
-		isLet: false
-		attrs: []
-	}, gen.FieldInfo{
-		name: "counts"
-		line: 35
-		typ: "?List[Map[String, I32]]"
-		resolvedType: ""
-		vis: "pub"
-		isLet: false
-		attrs: []
-	}]
+			name: "id"
+			line: 31
+			typ: "String"
+			resolvedType: "String"
+			vis: "pub"
+			isLet: true
+			attrs: []
+		}, gen.FieldInfo{
+			name: "items"
+			line: 32
+			typ: "List[T]"
+			resolvedType: "List[T]"
+			vis: "pub"
+			isLet: false
+			attrs: []
+		}, gen.FieldInfo{
+			name: "total"
+			line: 33
+			typ: "I64"
+			resolvedType: "I64"
+			vis: "pub"
+			isLet: false
+			attrs: []
+		}, gen.FieldInfo{
+			name: "cursor"
+			line: 34
+			typ: "?String"
+			resolvedType: "Option[String]"
+			vis: "pub"
+			isLet: false
+			attrs: []
+		}, gen.FieldInfo{
+			name: "counts"
+			line: 35
+			typ: "?List[Map[String, I32]]"
+			resolvedType: ""
+			vis: "pub"
+			isLet: false
+			attrs: []
+		}]
 	}
 
 	let snap = gen.Snapshot{
@@ -514,14 +511,14 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 		attrs: [MakeAttr("TsType", [MakePosArg("Date")])]
 		typeParams: []
 		fields: [gen.FieldInfo{
-		name: "epochMs"
-		line: 5
-		typ: "I64"
-		resolvedType: "I64"
-		vis: "pub"
-		isLet: true
-		attrs: []
-	}]
+			name: "epochMs"
+			line: 5
+			typ: "I64"
+			resolvedType: "I64"
+			vis: "pub"
+			isLet: true
+			attrs: []
+		}]
 	}
 	let userStruct = gen.StructInfo{
 		name: "User"
@@ -532,30 +529,30 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 		attrs: [MakeAttr("TsExport", [MakeNamedArg("name", "AccountUser")])]
 		typeParams: []
 		fields: [gen.FieldInfo{
-		name: "createdAt"
-		line: 11
-		typ: "Timestamp"
-		resolvedType: "mod_model_Timestamp"
-		vis: "pub"
-		isLet: true
-		attrs: []
-	}, gen.FieldInfo{
-		name: "avatar"
-		line: 12
-		typ: "List[U8]"
-		resolvedType: "List[U8]"
-		vis: "pub"
-		isLet: false
-		attrs: [MakeAttr("TsType", [MakeNamedArg("ts", "Uint8Array")])]
-	}, gen.FieldInfo{
-		name: "secretToken"
-		line: 13
-		typ: "String"
-		resolvedType: "String"
-		vis: "private"
-		isLet: false
-		attrs: [MakeAttr("TsSkip", [])]
-	}]
+			name: "createdAt"
+			line: 11
+			typ: "Timestamp"
+			resolvedType: "mod_model_Timestamp"
+			vis: "pub"
+			isLet: true
+			attrs: []
+		}, gen.FieldInfo{
+			name: "avatar"
+			line: 12
+			typ: "List[U8]"
+			resolvedType: "List[U8]"
+			vis: "pub"
+			isLet: false
+			attrs: [MakeAttr("TsType", [MakeNamedArg("ts", "Uint8Array")])]
+		}, gen.FieldInfo{
+			name: "secretToken"
+			line: 13
+			typ: "String"
+			resolvedType: "String"
+			vis: "private"
+			isLet: false
+			attrs: [MakeAttr("TsSkip", [])]
+		}]
 	}
 	let uploadFn = gen.FuncInfo{
 		owner: ""
@@ -568,20 +565,20 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 		attrs: [MakeAttr("TsExport", [MakePosArg("uploadAvatar")]), MakeAttr("TsType", [MakeNamedArg("ts", "Uint8Array"), MakeNamedArg("param", "rawBuf")]), MakeAttr("TsType", [MakePosArg("Promise<AccountUser>")])]
 		typeParams: []
 		params: [gen.ParamInfo{
-		name: "user"
-		typ: "model.User"
-		resolvedType: "mod_model_User"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "rawBuf"
-		typ: "*U8"
-		resolvedType: "*U8"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
+			name: "user"
+			typ: "model.User"
+			resolvedType: "mod_model_User"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}, gen.ParamInfo{
+			name: "rawBuf"
+			typ: "*U8"
+			resolvedType: "*U8"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}]
 		retType: "model.User"
 		resolvedRetType: "mod_model_User"
 	}
@@ -625,12 +622,7 @@ fun TestJsonSnapshotRunInputStaleCleanupAndDiagnostics(t: ^testing.Test) {
 	let parsedRes = GenerateFromJson(sampleJson, Options.EsModule())
 	match parsedRes {
 		.Ok(dts) => {
-			t.Assert(dts.Contains("""
-				export interface Point {
-				  x: number;
-				  y: number;
-				}
-				"""))
+			t.Assert(dts.Contains("export interface Point {\n  x: number;\n  y: number;\n}"))
 			t.Assert(dts.Contains("export function calc_distance(a: Point, b: Point): { ok: true; value: number } | { ok: false; error: string };"))
 		}
 		.Err(e) => t.Fail("unexpected GenerateFromJson error: " + e)
@@ -688,20 +680,20 @@ fun TestVariadicDeprecatedJsDocAndReservedFunctionExports(t: ^testing.Test) {
 		attrs: [MakeAttr("Export", []), MakeAttr("TsExport", [MakeNamedArg("doc", "Appends values.\nSafe against */ comment close.")]), MakeAttr("Deprecated", [MakePosArg("use PushBatch instead")])]
 		typeParams: []
 		params: [gen.ParamInfo{
-		name: "self"
-		typ: "^Session"
-		resolvedType: "^Session"
-		isVar: true
-		isSelf: true
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "values"
-		typ: "?I32"
-		resolvedType: "Option[I32]"
-		isVar: false
-		isSelf: false
-		isVariadic: true
-	}]
+			name: "self"
+			typ: "^Session"
+			resolvedType: "^Session"
+			isVar: true
+			isSelf: true
+			isVariadic: false
+		}, gen.ParamInfo{
+			name: "values"
+			typ: "?I32"
+			resolvedType: "Option[I32]"
+			isVar: false
+			isSelf: false
+			isVariadic: true
+		}]
 		retType: "I32"
 		resolvedRetType: "I32"
 	}
@@ -716,13 +708,13 @@ fun TestVariadicDeprecatedJsDocAndReservedFunctionExports(t: ^testing.Test) {
 		attrs: [MakeAttr("Export", [MakePosArg("default")])]
 		typeParams: []
 		params: [gen.ParamInfo{
-		name: "in"
-		typ: "I32"
-		resolvedType: "I32"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
+			name: "in"
+			typ: "I32"
+			resolvedType: "I32"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}]
 		retType: "Bool"
 		resolvedRetType: "Bool"
 	}
@@ -754,16 +746,10 @@ fun TestVariadicDeprecatedJsDocAndReservedFunctionExports(t: ^testing.Test) {
 	t.Assert(topEs.Contains("* Safe against *\\/ comment close."))
 	t.Assert(topEs.Contains("* @deprecated use PushBatch instead"))
 	t.Assert(topEs.Contains("export function Session_PushValues(self: number, ...values: (number | null)[]): number;"))
-	t.Assert(topEs.Contains("""
-		declare function _dts_default_(in_: number): boolean;
-		export { _dts_default_ as default };
-		"""))
+	t.Assert(topEs.Contains("declare function _dts_default_(in_: number): boolean;\nexport { _dts_default_ as default };"))
 
 	let ambientEs = Generate(snap, Options{ mode: .EsModule; moduleName: "my-pkg" })
-	t.Assert(ambientEs.Contains("""
-		  function _dts_default_(in_: number): boolean;
-		  export { _dts_default_ as default };
-		"""))
+	t.Assert(ambientEs.Contains("  function _dts_default_(in_: number): boolean;\n  export { _dts_default_ as default };"))
 
 	let wasmSnap = gen.Snapshot{
 		schemaVersion: 1
@@ -1021,13 +1007,13 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		attrs: [MakeAttr("TsExport", [])]
 		typeParams: ["T", "U: Eq"]
 		params: [gen.ParamInfo{
-		name: "value"
-		typ: "T"
-		resolvedType: "T"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
+			name: "value"
+			typ: "T"
+			resolvedType: "T"
+			isVar: false
+			isSelf: false
+			isVariadic: false
+		}]
 		retType: "Maybe[T]"
 		resolvedRetType: "Maybe[T]"
 	}
@@ -1048,11 +1034,7 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 	t.Assert(out.Contains("export type OverrideEnum<T> = string | number;"), "enum @TsType override must emit type alias with generic params")
 	t.Assert(out.Contains("export type OverrideStruct = Date;"), "struct @TsType override must emit type alias")
 	t.Assert(out.Contains("export interface EmptyStruct {}"), "empty struct must emit empty interface")
-	t.Assert(out.Contains("""
-		export interface PlainPubStruct {
-		  x: number;
-		}
-		"""), "includePubTypes must include pub types without @TsExport")
+	t.Assert(out.Contains("export interface PlainPubStruct {\n  x: number;\n}"), "includePubTypes must include pub types without @TsExport")
 	t.Assert(!out.Contains("PrivateStruct"), "non-pub type must remain excluded when includePubTypes is true")
 	t.Assert(out.Contains("""
 		/** Public record. */
@@ -1134,18 +1116,9 @@ fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
 	t.Equal(EscapeTsString(templateLike), templateLike)
 
 	// Direct JSDoc sanitization contracts.
-	t.Equal(SanitizeJsDocText("A\r\nB\rC\nD"), """
-		A
-		B
-		C
-		D
-		""")
+	t.Equal(SanitizeJsDocText("A\r\nB\rC\nD"), "A\nB\nC\nD")
 	t.Equal(SanitizeJsDocText("Safe */ and */*/ done"), "Safe *\\/ and *\\/*\\/ done")
-	t.Equal(SanitizeJsDocText("a b c"), """
-		a
-		b
-		c
-		""")
+	t.Equal(SanitizeJsDocText("a b c"), "a\nb\nc")
 	t.Equal(SanitizeJsDocText("a\0b\x1Fc\x7Fd\x08e"), "a b c d e")
 	t.Equal(SanitizeJsDocText("ab\tc"), "a b\tc")
 
@@ -1161,40 +1134,40 @@ fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
 		projectDir: "escape"
 		modules: []
 		structs: [gen.StructInfo{
-		name: "EscapedFields"
-		modAlias: ""
-		file: "src/escape.lin"
-		line: 4
-		vis: "pub"
-		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", docText)])]
-		typeParams: []
-		fields: fields
-	}]
+			name: "EscapedFields"
+			modAlias: ""
+			file: "src/escape.lin"
+			line: 4
+			vis: "pub"
+			attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", docText)])]
+			typeParams: []
+			fields: fields
+		}]
 		enums: [gen.EnumInfo{
-		name: "EscapedEnum"
-		modAlias: ""
-		file: "src/escape.lin"
-		line: 20
-		vis: "pub"
-		attrs: [MakeAttr("TsExport", [])]
-		typeParams: []
-		baseType: ""
-		variants: variants
-	}]
+			name: "EscapedEnum"
+			modAlias: ""
+			file: "src/escape.lin"
+			line: 20
+			vis: "pub"
+			attrs: [MakeAttr("TsExport", [])]
+			typeParams: []
+			baseType: ""
+			variants: variants
+		}]
 		functions: [gen.FuncInfo{
-		owner: ""
-		traitName: ""
-		name: "Evil"
-		modAlias: ""
-		file: "src/escape.lin"
-		line: 30
-		vis: "pub"
-		attrs: [MakeAttr("Export", [MakePosArg(evilSym)])]
-		typeParams: []
-		params: []
-		retType: "I32"
-		resolvedRetType: "I32"
-	}]
+			owner: ""
+			traitName: ""
+			name: "Evil"
+			modAlias: ""
+			file: "src/escape.lin"
+			line: 30
+			vis: "pub"
+			attrs: [MakeAttr("Export", [MakePosArg(evilSym)])]
+			typeParams: []
+			params: []
+			retType: "I32"
+			resolvedRetType: "I32"
+		}]
 	}
 
 	let out = Generate(snap, Options.EsModule())
@@ -1253,47 +1226,47 @@ fun BenchGenerateDtsSnapshot(b: ^testing.Bench) {
 		projectDir: "bench"
 		modules: []
 		structs: [gen.StructInfo{
-		name: "BenchRecord"
-		modAlias: ""
-		file: "src/main.lin"
-		line: 4
-		vis: "pub"
-		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Bench record.")])]
-		typeParams: []
-		fields: [MakeFieldInfo("id", "I64", "pub", false, []), MakeFieldInfo("name", "String", "pub", false, []), MakeFieldInfo("tags", "List[String]", "pub", false, []), MakeFieldInfo("counts", "Map[String, I32]", "pub", false, [])]
-	}]
+			name: "BenchRecord"
+			modAlias: ""
+			file: "src/main.lin"
+			line: 4
+			vis: "pub"
+			attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Bench record.")])]
+			typeParams: []
+			fields: [MakeFieldInfo("id", "I64", "pub", false, []), MakeFieldInfo("name", "String", "pub", false, []), MakeFieldInfo("tags", "List[String]", "pub", false, []), MakeFieldInfo("counts", "Map[String, I32]", "pub", false, [])]
+		}]
 		enums: [gen.EnumInfo{
-		name: "BenchStatus"
-		modAlias: ""
-		file: "src/main.lin"
-		line: 14
-		vis: "pub"
-		attrs: [MakeAttr("TsExport", [])]
-		typeParams: []
-		baseType: ""
-		variants: [gen.EnumVariantInfo{ name: "Idle"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Done"; payloadTypes: ["I64"] }]
-	}]
+			name: "BenchStatus"
+			modAlias: ""
+			file: "src/main.lin"
+			line: 14
+			vis: "pub"
+			attrs: [MakeAttr("TsExport", [])]
+			typeParams: []
+			baseType: ""
+			variants: [gen.EnumVariantInfo{ name: "Idle"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Done"; payloadTypes: ["I64"] }]
+		}]
 		functions: [gen.FuncInfo{
-		owner: ""
-		traitName: ""
-		name: "Query"
-		modAlias: ""
-		file: "src/main.lin"
-		line: 20
-		vis: "pub"
-		attrs: [MakeAttr("Export", [MakePosArg("query")])]
-		typeParams: []
-		params: [gen.ParamInfo{
-		name: "limit"
-		typ: "I32"
-		resolvedType: "I32"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
-		retType: "Result[List[BenchRecord], String]"
-		resolvedRetType: "Result[List[BenchRecord], String]"
-	}]
+			owner: ""
+			traitName: ""
+			name: "Query"
+			modAlias: ""
+			file: "src/main.lin"
+			line: 20
+			vis: "pub"
+			attrs: [MakeAttr("Export", [MakePosArg("query")])]
+			typeParams: []
+			params: [gen.ParamInfo{
+				name: "limit"
+				typ: "I32"
+				resolvedType: "I32"
+				isVar: false
+				isSelf: false
+				isVariadic: false
+			}]
+			retType: "Result[List[BenchRecord], String]"
+			resolvedRetType: "Result[List[BenchRecord], String]"
+		}]
 	}
 	let opts = Options.Default()
 	b.SetBytes(256)
