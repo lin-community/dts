@@ -1212,6 +1212,185 @@ fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
 	t.Assert(wasmOut.Contains("\"evil\\\"name\\\\next\\nline\"(): number;"), wasmOut)
 }
 
+fun RepeatText(s: String, count: I64) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < count {
+		sb.Append(s)
+		i += 1
+	}
+	sb.Build()
+}
+
+fun NestTypeWith(prefix: String, suffix: String, levels: I64, inner: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < levels {
+		sb.Append(prefix)
+		i += 1
+	}
+	sb.Append(inner)
+	i = 0
+	for i < levels {
+		sb.Append(suffix)
+		i += 1
+	}
+	sb.Build()
+}
+
+@Test
+fun TestTypeDepthLimitBoundaryAndSiblingReset(t: ^testing.Test) {
+	t.Equal(MAX_TYPE_DEPTH, 64)
+	let opts = Options.Default()
+	let deep64 = NestTypeWith("List[", "]", MAX_TYPE_DEPTH, "I32")
+	let deep65 = NestTypeWith("List[", "]", MAX_TYPE_DEPTH + 1, "I32")
+	let deep100 = NestTypeWith("List[", "]", 100, "I32")
+
+	match TryMapLinTypeToTs(deep64, opts) {
+		.Ok(ts) => t.Equal(ts, "number" + RepeatText("[]", MAX_TYPE_DEPTH))
+		.Err(e) => t.Fail("expected 64-level nested type to be accepted: " + e)
+	}
+	match TryMapLinTypeToTs(deep65, opts) {
+		.Ok(_) => t.Fail("expected 65-level nested type to be rejected")
+		.Err(e) => {
+			t.Assert(e.Contains("depth"))
+			t.Assert(e.Contains("MAX_TYPE_DEPTH"))
+		}
+	}
+	match TryMapLinTypeToTs(deep100, opts) {
+		.Ok(_) => t.Fail("expected 100-level nested type to be rejected")
+		.Err(e) => {
+			t.Assert(e.Contains("depth"))
+			t.Assert(e.Contains("MAX_TYPE_DEPTH"))
+		}
+	}
+	t.Equal(MapLinTypeToTs(deep100, opts), "unknown")
+
+	let arr64 = RepeatText("[]", MAX_TYPE_DEPTH)
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "depth_boundary"
+		modules: []
+		structs: [gen.StructInfo{
+			name: "DeepRecord"
+			modAlias: ""
+			file: "src/deep.lin"
+			line: 7
+			vis: "pub"
+			attrs: [MakeAttr("TsExport", [])]
+			typeParams: []
+			fields: [MakeFieldInfo("left", deep64, "pub", false, []), MakeFieldInfo("right", deep64, "pub", false, []), MakeFieldInfo("tooDeep", deep100, "pub", false, [])]
+		}]
+		enums: []
+		functions: [gen.FuncInfo{
+			owner: ""
+			traitName: ""
+			name: "DeepFn"
+			modAlias: ""
+			file: "src/deep.lin"
+			line: 20
+			vis: "pub"
+			attrs: [MakeAttr("TsExport", [])]
+			typeParams: []
+			params: [gen.ParamInfo{
+				name: "first"
+				typ: deep64
+				resolvedType: deep64
+				isVar: false
+				isSelf: false
+				isVariadic: false
+			}, gen.ParamInfo{
+				name: "second"
+				typ: deep64
+				resolvedType: deep64
+				isVar: false
+				isSelf: false
+				isVariadic: false
+			}]
+			retType: "I32"
+			resolvedRetType: "I32"
+		}]
+	}
+
+	let genOut = BuildGenOutput(snap, Options.EsModule(), "deep.d.ts")
+	t.Equal(genOut.diagnostics.Len(), 1)
+	if genOut.diagnostics.Len() > 0 {
+		t.Equal(genOut.diagnostics[0].severity, "error")
+		t.Equal(genOut.diagnostics[0].file, "src/deep.lin")
+		t.Equal(genOut.diagnostics[0].line, 7)
+		t.Assert(genOut.diagnostics[0].message.Contains("MAX_TYPE_DEPTH"))
+	}
+
+	let out = Generate(snap, Options.EsModule())
+	t.Assert(out.Contains("left: number" + arr64 + ";"))
+	t.Assert(out.Contains("right: number" + arr64 + ";"))
+	t.Assert(out.Contains("tooDeep: unknown;"))
+	t.Assert(out.Contains("DeepFn(first: number" + arr64 + ", second: number" + arr64 + "): number;"))
+}
+
+@Test
+fun TestTypeDepthLimitAcrossRecursivePaths(t: ^testing.Test) {
+	let opts = Options.Default()
+	let allowed = MAX_TYPE_DEPTH
+	let rejected = MAX_TYPE_DEPTH + 1
+	let prefixCases: List[String] = ["List[", "Slice[", "Array[", "Set[", "Option[", "Map[String, ", "Box[", "?", "var ", "Func(I32)->", "(I32)->", "I32 ! ", "AnonPos(", "AnonRec(x:", "struct("]
+	let suffixCases: List[String] = ["]", "]", "]", "]", "]", "]", "]", "", "", "", "", "", ")", ")", ")"]
+	var idx = 0
+	for prefix in prefixCases {
+		let suffix = suffixCases[idx]
+		let okType = NestTypeWith(prefix, suffix, allowed, "I32")
+		let badType = NestTypeWith(prefix, suffix, rejected, "I32")
+		match TryMapLinTypeToTs(okType, opts) {
+			.Ok(_) => {}
+			.Err(e) => t.Fail("expected MAX_TYPE_DEPTH nesting to be accepted for path " + I64ToString(idx) + ": " + e)
+		}
+		match TryMapLinTypeToTs(badType, opts) {
+			.Ok(_) => t.Fail("expected > MAX_TYPE_DEPTH nesting to be rejected for path " + I64ToString(idx))
+			.Err(e) => t.Assert(e.Contains("MAX_TYPE_DEPTH"))
+		}
+		idx += 1
+	}
+
+	let structOk = NestTypeWith("struct{x:", "}", allowed, "I32")
+	let structBad = NestTypeWith("struct{x:", "}", rejected, "I32")
+	match TryMapLinTypeToTs(structOk, opts) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("expected struct record nesting at MAX_TYPE_DEPTH to be accepted: " + e)
+	}
+	match TryMapLinTypeToTs(structBad, opts) {
+		.Ok(_) => t.Fail("expected struct record nesting above MAX_TYPE_DEPTH to be rejected")
+		.Err(e) => t.Assert(e.Contains("MAX_TYPE_DEPTH"))
+	}
+}
+
+@Test
+fun TestTypeDepthLimitJsonAndRunInputErrors(t: ^testing.Test) {
+	let deep100 = NestTypeWith("List[", "]", 100, "I32")
+	let json = "{\"schemaVersion\":1,\"experimental\":true,\"projectDir\":\"deep\",\"modules\":[],\"structs\":[{\"name\":\"DeepRecord\",\"modAlias\":\"\",\"file\":\"src/deep.lin\",\"line\":7,\"vis\":\"pub\",\"attrs\":[{\"name\":\"TsExport\",\"modAlias\":\"\",\"line\":6,\"args\":[]}],\"typeParams\":[],\"fields\":[{\"name\":\"tooDeep\",\"line\":8,\"type\":\"" + deep100 + "\",\"resolvedType\":\"" + deep100 + "\",\"vis\":\"pub\",\"isLet\":false,\"attrs\":[]}]}],\"enums\":[],\"functions\":[]}"
+	match GenerateFromJson(json, Options.EsModule()) {
+		.Ok(_) => t.Fail("expected GenerateFromJson to reject nesting above MAX_TYPE_DEPTH")
+		.Err(e) => t.Assert(e.Contains("MAX_TYPE_DEPTH"))
+	}
+
+	let outDir = ".lin/tmp/dts_depth_test_out"
+	let diagPath = ".lin/tmp/dts_depth_test_diag.txt"
+	let inp = gen.GenInput{
+		phase: "sem"
+		projectDir: "."
+		outputDir: outDir
+		inputs: []
+		snapshotPath: ""
+		snapshotJson: json
+		diagOutPath: diagPath
+	}
+	t.Equal(RunInput(inp, Options.EsModule(), "deep.d.ts"), 1)
+	t.Assert((fs.ReadText(diagPath).Ok() ?? "").Contains("error|src/deep.lin|7|"))
+	t.Assert((fs.ReadText(diagPath).Ok() ?? "").Contains("MAX_TYPE_DEPTH"))
+	_ = fs.Remove(outDir + "/deep.d.ts")
+	_ = fs.Remove(outDir + "/.lin_gen_manifest")
+	_ = fs.Remove(diagPath)
+}
+
 @Bench
 fun BenchMapLinTypeToTs(b: ^testing.Bench) {
 	let opts = Options.Default()
