@@ -1,6 +1,6 @@
 # dts
 
-Pure-Lin, zero-dependency `std.gen` TypeScript `.d.ts` declaration generator for [Lin](https://github.com/linlang-dev/lin) WebAssembly (`--target wasm32-*`) and ES Module JavaScript (`--target js` / `js-web`) exports.
+Pure-Lin, zero-dependency `std.gen` TypeScript `.d.ts` declaration generator for [Lin](https://github.com/linlang-dev/lin) 0.20.0+ WebAssembly (`--target wasm32-*`) and ES Module JavaScript (`--target js` / `js-web`) exports.
 
 ## Features
 
@@ -22,7 +22,7 @@ Pure-Lin, zero-dependency `std.gen` TypeScript `.d.ts` declaration generator for
 
 ```toml
 [dependencies]
-"lin-community/dts" = "0.1.0"
+"lin-community/dts" = "0.1.4"
 ```
 
 ```bash
@@ -40,7 +40,7 @@ version = "0.1.0"
 entry = "src"
 
 [dependencies]
-"lin-community/dts" = "0.1.0"
+"lin-community/dts" = "0.1.4"
 
 [[generators]]
 name = "dts-gen"

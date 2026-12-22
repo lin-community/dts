@@ -1,0 +1,94 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.gen
+import std.testing
+
+fun BenchAttr(name: String, args: List[gen.AttrArgInfo]) -> gen.AttrInfo {
+	gen.AttrInfo{
+		name: name
+		modAlias: ""
+		line: 1
+		args: args
+	}
+}
+
+fun BenchPosArg(val: String) -> gen.AttrArgInfo {
+	gen.AttrArgInfo{ name: ""; value: val }
+}
+
+fun BenchNamedArg(name: String, val: String) -> gen.AttrArgInfo {
+	gen.AttrArgInfo{ name: name; value: val }
+}
+
+fun BenchFieldInfo(name: String, typ: String, vis: gen.Visibility, isLet: Bool, attrs: List[gen.AttrInfo]) -> gen.FieldInfo {
+	gen.FieldInfo{
+		name: name
+		line: 1
+		typ: typ
+		resolvedType: typ
+		vis: vis
+		isLet: isLet
+		attrs: attrs
+	}
+}
+
+@Bench
+fun BenchMapLinTypeToTs(b: ^testing.Bench) {
+	let opts = Options.Default()
+	b.SetBytes(32)
+	b.Iter(() => { b.Keep(MapLinTypeToTs("?List[Map[String, Result[I64, String]]]", opts)) })
+}
+
+@Bench
+fun BenchGenerateDtsSnapshot(b: ^testing.Bench) {
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "bench"
+		modules: []
+		structs: [gen.StructInfo{
+			name: "BenchRecord"
+			modAlias: ""
+			file: "src/main.lin"
+			line: 4
+			vis: .Pub
+			attrs: [BenchAttr("TsExport", [BenchNamedArg("doc", "Bench record.")])]
+			typeParams: []
+			fields: [BenchFieldInfo("id", "I64", .Pub, false, []), BenchFieldInfo("name", "String", .Pub, false, []), BenchFieldInfo("tags", "List[String]", .Pub, false, []), BenchFieldInfo("counts", "Map[String, I32]", .Pub, false, [])]
+		}]
+		enums: [gen.EnumInfo{
+			name: "BenchStatus"
+			modAlias: ""
+			file: "src/main.lin"
+			line: 14
+			vis: .Pub
+			attrs: [BenchAttr("TsExport", [])]
+			typeParams: []
+			baseType: ""
+			variants: [gen.EnumVariantInfo{ name: "Idle"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Done"; payloadTypes: ["I64"] }]
+		}]
+		functions: [gen.FuncInfo{
+			owner: ""
+			traitName: ""
+			name: "Query"
+			modAlias: ""
+			file: "src/main.lin"
+			line: 20
+			vis: .Pub
+			attrs: [BenchAttr("Export", [BenchPosArg("query")])]
+			typeParams: []
+			params: [gen.ParamInfo{
+				name: "limit"
+				typ: "I32"
+				resolvedType: "I32"
+				isVar: false
+				isSelf: false
+				isVariadic: false
+			}]
+			retType: "Result[List[BenchRecord], String]"
+			resolvedRetType: "Result[List[BenchRecord], String]"
+		}]
+	}
+	let opts = Options.Default()
+	b.SetBytes(256)
+	b.Iter(() => { b.Keep(Generate(snap, opts)) })
+}

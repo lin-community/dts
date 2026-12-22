@@ -173,7 +173,7 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/main.lin"
 		line: 10
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [])]
 		typeParams: []
 		params: []
@@ -187,7 +187,7 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/main.lin"
 		line: 20
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [MakePosArg("wasm_restore")])]
 		typeParams: []
 		params: [gen.ParamInfo{
@@ -222,7 +222,7 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/main.lin"
 		line: 30
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [MakeNamedArg("symbol", "custom_name")]), MakeAttr("TsExport", [MakeNamedArg("doc", "Computes field bound.")])]
 		typeParams: []
 		params: [gen.ParamInfo{
@@ -250,7 +250,7 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/main.lin"
 		line: 40
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [MakePosArg("__hidden")]), MakeAttr("TsSkip", [])]
 		typeParams: []
 		params: []
@@ -264,7 +264,7 @@ fun TestExportSymbolOverridesAndParamDeduplication(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/main.lin"
 		line: 50
-		vis: "pub"
+		vis: .Pub
 		attrs: []
 		typeParams: []
 		params: []
@@ -309,7 +309,7 @@ fun TestWasmExportsEsModuleAndBothModesWithI64Config(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/kernel.lin"
 		line: 10
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [MakePosArg("Reserve")])]
 		typeParams: []
 		params: [gen.ParamInfo{
@@ -330,7 +330,7 @@ fun TestWasmExportsEsModuleAndBothModesWithI64Config(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/kernel.lin"
 		line: 20
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [MakePosArg("Process")])]
 		typeParams: []
 		params: [gen.ParamInfo{
@@ -408,7 +408,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/types.lin"
 		line: 5
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [])]
 		typeParams: []
 		baseType: ""
@@ -419,7 +419,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/types.lin"
 		line: 15
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [])]
 		typeParams: []
 		baseType: ""
@@ -430,7 +430,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/types.lin"
 		line: 30
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Generic paginated response.")])]
 		typeParams: ["T"]
 		fields: [gen.FieldInfo{
@@ -438,7 +438,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 			line: 31
 			typ: "String"
 			resolvedType: "String"
-			vis: "pub"
+			vis: .Pub
 			isLet: true
 			attrs: []
 		}, gen.FieldInfo{
@@ -446,7 +446,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 			line: 32
 			typ: "List[T]"
 			resolvedType: "List[T]"
-			vis: "pub"
+			vis: .Pub
 			isLet: false
 			attrs: []
 		}, gen.FieldInfo{
@@ -454,7 +454,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 			line: 33
 			typ: "I64"
 			resolvedType: "I64"
-			vis: "pub"
+			vis: .Pub
 			isLet: false
 			attrs: []
 		}, gen.FieldInfo{
@@ -462,7 +462,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 			line: 34
 			typ: "?String"
 			resolvedType: "Option[String]"
-			vis: "pub"
+			vis: .Pub
 			isLet: false
 			attrs: []
 		}, gen.FieldInfo{
@@ -470,7 +470,7 @@ fun TestUnitEnumsAlgebraicEnumsAndGenericStructs(t: ^testing.Test) {
 			line: 35
 			typ: "?List[Map[String, I32]]"
 			resolvedType: ""
-			vis: "pub"
+			vis: .Pub
 			isLet: false
 			attrs: []
 		}]
@@ -507,7 +507,7 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 		modAlias: "model"
 		file: "src/model/time.lin"
 		line: 4
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsType", [MakePosArg("Date")])]
 		typeParams: []
 		fields: [gen.FieldInfo{
@@ -515,7 +515,7 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 			line: 5
 			typ: "I64"
 			resolvedType: "I64"
-			vis: "pub"
+			vis: .Pub
 			isLet: true
 			attrs: []
 		}]
@@ -525,7 +525,7 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 		modAlias: "model"
 		file: "src/model/user.lin"
 		line: 10
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [MakeNamedArg("name", "AccountUser")])]
 		typeParams: []
 		fields: [gen.FieldInfo{
@@ -533,7 +533,7 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 			line: 11
 			typ: "Timestamp"
 			resolvedType: "mod_model_Timestamp"
-			vis: "pub"
+			vis: .Pub
 			isLet: true
 			attrs: []
 		}, gen.FieldInfo{
@@ -541,7 +541,7 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 			line: 12
 			typ: "List[U8]"
 			resolvedType: "List[U8]"
-			vis: "pub"
+			vis: .Pub
 			isLet: false
 			attrs: [MakeAttr("TsType", [MakeNamedArg("ts", "Uint8Array")])]
 		}, gen.FieldInfo{
@@ -549,7 +549,7 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 			line: 13
 			typ: "String"
 			resolvedType: "String"
-			vis: "private"
+			vis: .Private
 			isLet: false
 			attrs: [MakeAttr("TsSkip", [])]
 		}]
@@ -561,7 +561,7 @@ fun TestTsTypeOverridesSubmoduleDemanglingAndDeclareModule(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/api.lin"
 		line: 25
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [MakePosArg("uploadAvatar")]), MakeAttr("TsType", [MakeNamedArg("ts", "Uint8Array"), MakeNamedArg("param", "rawBuf")]), MakeAttr("TsType", [MakePosArg("Promise<AccountUser>")])]
 		typeParams: []
 		params: [gen.ParamInfo{
@@ -631,7 +631,7 @@ fun TestJsonSnapshotRunInputStaleCleanupAndDiagnostics(t: ^testing.Test) {
 	let outDir = ".lin/tmp/dts_gen_test_out"
 	let diagPath = ".lin/tmp/dts_gen_test_diag.txt"
 	let inp1 = gen.GenInput{
-		phase: "sem"
+		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
 		inputs: []
@@ -651,7 +651,7 @@ fun TestJsonSnapshotRunInputStaleCleanupAndDiagnostics(t: ^testing.Test) {
 	// Duplicate exported function symbol must emit a source-mapped error diagnostic and exit with code 1.
 	let dupJson = "{\"schemaVersion\":1,\"experimental\":true,\"projectDir\":\"dup_demo\",\"modules\":[],\"structs\":[],\"enums\":[],\"functions\":[{\"owner\":\"\",\"traitName\":\"\",\"name\":\"A\",\"modAlias\":\"\",\"file\":\"src/main.lin\",\"line\":4,\"vis\":\"pub\",\"attrs\":[{\"name\":\"Export\",\"modAlias\":\"\",\"line\":3,\"args\":[{\"name\":\"\",\"value\":\"same_sym\"}]}],\"typeParams\":[],\"params\":[],\"retType\":\"Unit\",\"resolvedRetType\":\"Unit\"},{\"owner\":\"\",\"traitName\":\"\",\"name\":\"B\",\"modAlias\":\"\",\"file\":\"src/main.lin\",\"line\":9,\"vis\":\"pub\",\"attrs\":[{\"name\":\"Export\",\"modAlias\":\"\",\"line\":8,\"args\":[{\"name\":\"\",\"value\":\"same_sym\"}]}],\"typeParams\":[],\"params\":[],\"retType\":\"Unit\",\"resolvedRetType\":\"Unit\"}]}"
 	let inpDup = gen.GenInput{
-		phase: "sem"
+		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
 		inputs: []
@@ -676,7 +676,7 @@ fun TestVariadicDeprecatedJsDocAndReservedFunctionExports(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/session.lin"
 		line: 12
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", []), MakeAttr("TsExport", [MakeNamedArg("doc", "Appends values.\nSafe against */ comment close.")]), MakeAttr("Deprecated", [MakePosArg("use PushBatch instead")])]
 		typeParams: []
 		params: [gen.ParamInfo{
@@ -704,7 +704,7 @@ fun TestVariadicDeprecatedJsDocAndReservedFunctionExports(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/session.lin"
 		line: 30
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [MakePosArg("default")])]
 		typeParams: []
 		params: [gen.ParamInfo{
@@ -725,7 +725,7 @@ fun TestVariadicDeprecatedJsDocAndReservedFunctionExports(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/session.lin"
 		line: 40
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", [MakePosArg("wasi:cli/run")])]
 		typeParams: []
 		params: []
@@ -777,7 +777,7 @@ fun TestEmptyAndMalformedSnapshotErrorHandling(t: ^testing.Test) {
 	let outDir = ".lin/tmp/dts_bad_snap_out"
 	let diagPath = ".lin/tmp/dts_bad_snap_diag.txt"
 	let badInp = gen.GenInput{
-		phase: "sem"
+		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
 		inputs: []
@@ -808,7 +808,7 @@ fun TestCliArgsOverridesAndDuplicateTypeDiagnostics(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/a.lin"
 		line: 3
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [MakeNamedArg("name", "CollisionType")])]
 		typeParams: []
 		fields: []
@@ -818,7 +818,7 @@ fun TestCliArgsOverridesAndDuplicateTypeDiagnostics(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/b.lin"
 		line: 7
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [MakeNamedArg("name", "CollisionType")])]
 		typeParams: []
 		baseType: ""
@@ -834,11 +834,11 @@ fun TestCliArgsOverridesAndDuplicateTypeDiagnostics(t: ^testing.Test) {
 	}
 	let genOut = BuildGenOutput(dupTypeSnap, Options.Default(), "types.d.ts")
 	t.Equal(genOut.diagnostics.Len(), 1)
-	t.Equal(genOut.diagnostics[0].severity, "error")
+	t.Equal(genOut.diagnostics[0].severity.ToString(), "error")
 	t.Assert(genOut.diagnostics[0].message.Contains("CollisionType"))
 }
 
-fun MakeFieldInfo(name: String, typ: String, vis: String, isLet: Bool, attrs: List[gen.AttrInfo]) -> gen.FieldInfo {
+fun MakeFieldInfo(name: String, typ: String, vis: gen.Visibility, isLet: Bool, attrs: List[gen.AttrInfo]) -> gen.FieldInfo {
 	gen.FieldInfo{
 		name: name
 		line: 1
@@ -894,7 +894,7 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/a.lin"
 		line: 2
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsSkip", [])]
 		typeParams: []
 		fields: []
@@ -904,17 +904,17 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/a.lin"
 		line: 6
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Public record.")])]
 		typeParams: ["T", " U: Eq ", "  "]
-		fields: [MakeFieldInfo("id", "I64", "pub", true, []), MakeFieldInfo("secret", "String", "private", false, []), MakeFieldInfo("internalRef", "I32", "pub", false, [MakeAttr("TsSkip", [])]), MakeFieldInfo("legacy", "Bool", "pub", false, [MakeAttr("Deprecated", [MakePosArg("use id")])])]
+		fields: [MakeFieldInfo("id", "I64", .Pub, true, []), MakeFieldInfo("secret", "String", .Private, false, []), MakeFieldInfo("internalRef", "I32", .Pub, false, [MakeAttr("TsSkip", [])]), MakeFieldInfo("legacy", "Bool", .Pub, false, [MakeAttr("Deprecated", [MakePosArg("use id")])])]
 	}
 	let emptyStruct = gen.StructInfo{
 		name: "EmptyStruct"
 		modAlias: ""
 		file: "src/a.lin"
 		line: 20
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [])]
 		typeParams: []
 		fields: []
@@ -924,7 +924,7 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/a.lin"
 		line: 24
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", []), MakeAttr("TsType", [MakePosArg("Date")])]
 		typeParams: []
 		fields: []
@@ -934,27 +934,27 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/a.lin"
 		line: 28
-		vis: "pub"
+		vis: .Pub
 		attrs: []
 		typeParams: []
-		fields: [MakeFieldInfo("x", "I32", "pub", false, [])]
+		fields: [MakeFieldInfo("x", "I32", .Pub, false, [])]
 	}
 	let privateStruct = gen.StructInfo{
 		name: "PrivateStruct"
 		modAlias: ""
 		file: "src/a.lin"
 		line: 32
-		vis: "private"
+		vis: .Private
 		attrs: []
 		typeParams: []
-		fields: [MakeFieldInfo("x", "I32", "pub", false, [])]
+		fields: [MakeFieldInfo("x", "I32", .Pub, false, [])]
 	}
 	let emptyEnum = gen.EnumInfo{
 		name: "EmptyEnum"
 		modAlias: ""
 		file: "src/b.lin"
 		line: 3
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [])]
 		typeParams: []
 		baseType: ""
@@ -965,7 +965,7 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/b.lin"
 		line: 7
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", []), MakeAttr("TsType", [MakeNamedArg("ts", "string | number")])]
 		typeParams: ["T"]
 		baseType: ""
@@ -976,7 +976,7 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/b.lin"
 		line: 12
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [])]
 		typeParams: ["T", " "]
 		baseType: ""
@@ -989,7 +989,7 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/c.lin"
 		line: 3
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("Export", []), MakeAttr("TsSkip", [])]
 		typeParams: []
 		params: []
@@ -1003,7 +1003,7 @@ fun TestSkipVisibilityReadonlyAndOverrides(t: ^testing.Test) {
 		modAlias: ""
 		file: "src/c.lin"
 		line: 6
-		vis: "pub"
+		vis: .Pub
 		attrs: [MakeAttr("TsExport", [])]
 		typeParams: ["T", "U: Eq"]
 		params: [gen.ParamInfo{
@@ -1125,7 +1125,7 @@ fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
 	// Generated declarations escape field names, enum tags, module names, and function aliases.
 	let weirdField = "tick`$" + "{x}field"
 	let backtickVariant = "Back`$" + "{x}"
-	let fields: List[gen.FieldInfo] = [MakeFieldInfo("quote\"field", "I32", "pub", false, []), MakeFieldInfo("back\\slash", "I32", "pub", false, []), MakeFieldInfo("line\nbreak", "I32", "pub", false, []), MakeFieldInfo("cr\rfield", "I32", "pub", false, []), MakeFieldInfo("tab\tfield", "I32", "pub", false, []), MakeFieldInfo("nul\0field", "I32", "pub", false, []), MakeFieldInfo("ctl\x1Ffield", "I32", "pub", false, []), MakeFieldInfo("del\x7Ffield", "I32", "pub", false, []), MakeFieldInfo("sep field", "I32", "pub", false, []), MakeFieldInfo("para field", "I32", "pub", false, []), MakeFieldInfo(weirdField, "I32", "pub", false, [])]
+	let fields: List[gen.FieldInfo] = [MakeFieldInfo("quote\"field", "I32", .Pub, false, []), MakeFieldInfo("back\\slash", "I32", .Pub, false, []), MakeFieldInfo("line\nbreak", "I32", .Pub, false, []), MakeFieldInfo("cr\rfield", "I32", .Pub, false, []), MakeFieldInfo("tab\tfield", "I32", .Pub, false, []), MakeFieldInfo("nul\0field", "I32", .Pub, false, []), MakeFieldInfo("ctl\x1Ffield", "I32", .Pub, false, []), MakeFieldInfo("del\x7Ffield", "I32", .Pub, false, []), MakeFieldInfo("sep field", "I32", .Pub, false, []), MakeFieldInfo("para field", "I32", .Pub, false, []), MakeFieldInfo(weirdField, "I32", .Pub, false, [])]
 	let variants: List[gen.EnumVariantInfo] = [gen.EnumVariantInfo{ name: "Ok\"Value"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Bad\\Tag"; payloadTypes: ["I32"] }, gen.EnumVariantInfo{ name: "Line\nBreak"; payloadTypes: [] }, gen.EnumVariantInfo{ name: backtickVariant; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Sep Tag"; payloadTypes: [] }]
 	let docText = "Line1\r\nLine2\rClose */ end\nU+2028: next\0ctl"
 	let evilSym = "evil\"name\\next\nline"
@@ -1138,7 +1138,7 @@ fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
 			modAlias: ""
 			file: "src/escape.lin"
 			line: 4
-			vis: "pub"
+			vis: .Pub
 			attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", docText)])]
 			typeParams: []
 			fields: fields
@@ -1148,7 +1148,7 @@ fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
 			modAlias: ""
 			file: "src/escape.lin"
 			line: 20
-			vis: "pub"
+			vis: .Pub
 			attrs: [MakeAttr("TsExport", [])]
 			typeParams: []
 			baseType: ""
@@ -1161,7 +1161,7 @@ fun TestStringDocCommentAndUnicodeEscaping(t: ^testing.Test) {
 			modAlias: ""
 			file: "src/escape.lin"
 			line: 30
-			vis: "pub"
+			vis: .Pub
 			attrs: [MakeAttr("Export", [MakePosArg(evilSym)])]
 			typeParams: []
 			params: []
@@ -1276,10 +1276,10 @@ fun TestTypeDepthLimitBoundaryAndSiblingReset(t: ^testing.Test) {
 			modAlias: ""
 			file: "src/deep.lin"
 			line: 7
-			vis: "pub"
+			vis: .Pub
 			attrs: [MakeAttr("TsExport", [])]
 			typeParams: []
-			fields: [MakeFieldInfo("left", deep64, "pub", false, []), MakeFieldInfo("right", deep64, "pub", false, []), MakeFieldInfo("tooDeep", deep100, "pub", false, [])]
+			fields: [MakeFieldInfo("left", deep64, .Pub, false, []), MakeFieldInfo("right", deep64, .Pub, false, []), MakeFieldInfo("tooDeep", deep100, .Pub, false, [])]
 		}]
 		enums: []
 		functions: [gen.FuncInfo{
@@ -1289,7 +1289,7 @@ fun TestTypeDepthLimitBoundaryAndSiblingReset(t: ^testing.Test) {
 			modAlias: ""
 			file: "src/deep.lin"
 			line: 20
-			vis: "pub"
+			vis: .Pub
 			attrs: [MakeAttr("TsExport", [])]
 			typeParams: []
 			params: [gen.ParamInfo{
@@ -1315,7 +1315,7 @@ fun TestTypeDepthLimitBoundaryAndSiblingReset(t: ^testing.Test) {
 	let genOut = BuildGenOutput(snap, Options.EsModule(), "deep.d.ts")
 	t.Equal(genOut.diagnostics.Len(), 1)
 	if genOut.diagnostics.Len() > 0 {
-		t.Equal(genOut.diagnostics[0].severity, "error")
+		t.Equal(genOut.diagnostics[0].severity.ToString(), "error")
 		t.Equal(genOut.diagnostics[0].file, "src/deep.lin")
 		t.Equal(genOut.diagnostics[0].line, 7)
 		t.Assert(genOut.diagnostics[0].message.Contains("MAX_TYPE_DEPTH"))
@@ -1375,7 +1375,7 @@ fun TestTypeDepthLimitJsonAndRunInputErrors(t: ^testing.Test) {
 	let outDir = ".lin/tmp/dts_depth_test_out"
 	let diagPath = ".lin/tmp/dts_depth_test_diag.txt"
 	let inp = gen.GenInput{
-		phase: "sem"
+		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
 		inputs: []
@@ -1391,63 +1391,76 @@ fun TestTypeDepthLimitJsonAndRunInputErrors(t: ^testing.Test) {
 	_ = fs.Remove(diagPath)
 }
 
-@Bench
-fun BenchMapLinTypeToTs(b: ^testing.Bench) {
-	let opts = Options.Default()
-	b.SetBytes(32)
-	b.Iter(() => { b.Keep(MapLinTypeToTs("?List[Map[String, Result[I64, String]]]", opts)) })
-}
+@Test
+fun TestStdGen020OptionalAttrArgsVisibilityAndPhase(t: ^testing.Test) {
+	// Missing named/positional attribute args map to empty strings rather than failing.
+	let noArgs: List[gen.AttrInfo] = [gen.AttrInfo{
+		name: "TsExport"
+		modAlias: ""
+		line: 1
+		args: []
+	}]
+	t.Equal(ExtractDocText(noArgs), "")
+	t.Equal(ExtractDirectTsTypeOverride(noArgs), "")
+	t.Equal(ResolveExportedTypeName("Original", noArgs), "Original")
+	let tsTypeNoParam: List[gen.AttrInfo] = [gen.AttrInfo{
+		name: "TsType"
+		modAlias: ""
+		line: 2
+		args: [MakeNamedArg("ts", "Date")]
+	}]
+	t.Equal(ExtractDirectTsTypeOverride(tsTypeNoParam), "Date")
+	t.Equal(FindParamTsTypeOverride(tsTypeNoParam, "buf"), "")
+	t.Equal(FindReturnTsTypeOverride(tsTypeNoParam), "Date")
 
-@Bench
-fun BenchGenerateDtsSnapshot(b: ^testing.Bench) {
+	// Visibility enum excludes `.Internal` from both public type and public field filters.
+	let internalStruct = gen.StructInfo{
+		name: "InternalStruct"
+		modAlias: ""
+		file: "src/gen.lin"
+		line: 3
+		vis: .Internal
+		attrs: []
+		typeParams: []
+		fields: [MakeFieldInfo("a", "I32", .Pub, false, [])]
+	}
+	let pubStruct = gen.StructInfo{
+		name: "PubStruct"
+		modAlias: ""
+		file: "src/gen.lin"
+		line: 9
+		vis: .Pub
+		attrs: []
+		typeParams: []
+		fields: [MakeFieldInfo("pubField", "I32", .Pub, false, []), MakeFieldInfo("internalField", "I32", .Internal, false, []), MakeFieldInfo("privateField", "I32", .Private, false, [])]
+	}
 	let snap = gen.Snapshot{
 		schemaVersion: 1
-		projectDir: "bench"
+		projectDir: "vis"
 		modules: []
-		structs: [gen.StructInfo{
-			name: "BenchRecord"
-			modAlias: ""
-			file: "src/main.lin"
-			line: 4
-			vis: "pub"
-			attrs: [MakeAttr("TsExport", [MakeNamedArg("doc", "Bench record.")])]
-			typeParams: []
-			fields: [MakeFieldInfo("id", "I64", "pub", false, []), MakeFieldInfo("name", "String", "pub", false, []), MakeFieldInfo("tags", "List[String]", "pub", false, []), MakeFieldInfo("counts", "Map[String, I32]", "pub", false, [])]
-		}]
-		enums: [gen.EnumInfo{
-			name: "BenchStatus"
-			modAlias: ""
-			file: "src/main.lin"
-			line: 14
-			vis: "pub"
-			attrs: [MakeAttr("TsExport", [])]
-			typeParams: []
-			baseType: ""
-			variants: [gen.EnumVariantInfo{ name: "Idle"; payloadTypes: [] }, gen.EnumVariantInfo{ name: "Done"; payloadTypes: ["I64"] }]
-		}]
-		functions: [gen.FuncInfo{
-			owner: ""
-			traitName: ""
-			name: "Query"
-			modAlias: ""
-			file: "src/main.lin"
-			line: 20
-			vis: "pub"
-			attrs: [MakeAttr("Export", [MakePosArg("query")])]
-			typeParams: []
-			params: [gen.ParamInfo{
-				name: "limit"
-				typ: "I32"
-				resolvedType: "I32"
-				isVar: false
-				isSelf: false
-				isVariadic: false
-			}]
-			retType: "Result[List[BenchRecord], String]"
-			resolvedRetType: "Result[List[BenchRecord], String]"
-		}]
+		structs: [internalStruct, pubStruct]
+		enums: []
+		functions: []
 	}
-	let opts = Options.Default()
-	b.SetBytes(256)
-	b.Iter(() => { b.Keep(Generate(snap, opts)) })
+	let out = Generate(snap, Options{ mode: .EsModule; includePubTypes: true; onlyPubFields: true })
+	t.Assert(!out.Contains("InternalStruct"))
+	t.Assert(out.Contains("export interface PubStruct {\n  pubField: number;\n}"))
+	t.Assert(!out.Contains("internalField"))
+	t.Assert(!out.Contains("privateField"))
+
+	// GenInput.phase and diagnostic severity use typed enums with stable `ToString()`.
+	let inp = gen.GenInput{
+		phase: .Sem
+		projectDir: "."
+		outputDir: ""
+		inputs: []
+		snapshotPath: ""
+		snapshotJson: ""
+		diagOutPath: ""
+	}
+	t.Assert(inp.phase == .Sem)
+	t.Equal(inp.phase.ToString(), "sem")
+	t.Equal(gen.GenPhase.Pre.ToString(), "pre")
+	t.Equal(gen.Visibility.Internal.ToString(), "internal")
+	t.Equal(gen.DiagnosticSeverity.Warning.ToString(), "warning")
 }
