@@ -861,7 +861,7 @@ fun ChooseTypeStr(resolved: String, raw: String) -> String {
 
 fun ExtractDocText(attrs: List[gen.AttrInfo]) -> String {
 	match AttrsGet(attrs, "TsExport") {
-		.Some(a) => a.Arg("doc", 1).Trim()
+		.Some(a) => (a.Arg("doc", 1) ?? "").Trim()
 		.None => ""
 	}
 }
@@ -873,15 +873,15 @@ struct DeprecatedInfo {
 
 fun ExtractDeprecatedInfo(attrs: List[gen.AttrInfo]) -> DeprecatedInfo {
 	match AttrsGet(attrs, "Deprecated") {
-		.Some(a) => DeprecatedInfo{ has: true; msg: a.Arg("message", 0).Trim() }
+		.Some(a) => DeprecatedInfo{ has: true; msg: (a.Arg("message", 0) ?? "").Trim() }
 		.None => DeprecatedInfo{ has: false; msg: "" }
 	}
 }
 
 fun ExtractDirectTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
 	for a in attrs {
-		if a.name == "TsType" && a.Arg("param", 1).Trim() == "" {
-			let v = a.Arg("ts", 0).Trim()
+		if a.name == "TsType" && (a.Arg("param", 1) ?? "").Trim() == "" {
+			let v = (a.Arg("ts", 0) ?? "").Trim()
 			if v.Len() > 0 { return v }
 		}
 	}
@@ -943,7 +943,7 @@ fun RegisterSnapshotTypeAliases(modAlias: String, origName: String, targetTs: St
 fun ResolveExportedTypeName(origName: String, attrs: List[gen.AttrInfo]) -> String {
 	match AttrsGet(attrs, "TsExport") {
 		.Some(a) => {
-			let custom = a.Arg("name", 0).Trim()
+			let custom = (a.Arg("name", 0) ?? "").Trim()
 			if custom.Len() > 0 { return custom }
 			origName
 		}
@@ -953,11 +953,11 @@ fun ResolveExportedTypeName(origName: String, attrs: List[gen.AttrInfo]) -> Stri
 
 fun ResolveExportedFuncSymbol(fn: gen.FuncInfo) -> String {
 	if let .Some(tsAttr) = AttrsGet(fn.attrs, "TsExport") {
-		let custom = tsAttr.Arg("name", 0).Trim()
+		let custom = (tsAttr.Arg("name", 0) ?? "").Trim()
 		if custom.Len() > 0 { return custom }
 	}
 	if let .Some(expAttr) = AttrsGet(fn.attrs, "Export") {
-		let sym = expAttr.Arg("symbol", 0).Trim()
+		let sym = (expAttr.Arg("symbol", 0) ?? "").Trim()
 		if sym.Len() > 0 { return sym }
 	}
 	if fn.owner.Len() > 0 { return fn.owner + "_" + fn.name }
@@ -970,14 +970,14 @@ fun ShouldExportStruct(st: gen.StructInfo, opts: Options) -> Bool {
 		return false
 	}
 	if AttrsHas(st.attrs, "TsExport") { return true }
-	if opts.includePubTypes && st.vis == "pub" { return true }
+	if opts.includePubTypes && st.vis == .Pub { return true }
 	false
 }
 
 fun ShouldExportEnum(en: gen.EnumInfo, opts: Options) -> Bool {
 	if AttrsHas(en.attrs, "TsSkip") { return false }
 	if AttrsHas(en.attrs, "TsExport") { return true }
-	if opts.includePubTypes && en.vis == "pub" { return true }
+	if opts.includePubTypes && en.vis == .Pub { return true }
 	false
 }
 
@@ -1060,7 +1060,7 @@ fun RenderStructDecl(ps: PreparedStruct, indent: String, opts: Options, aliases:
 	let fieldLines: List[String] = []
 	for fld in ps.info.fields {
 		if AttrsHas(fld.attrs, "TsSkip") { continue }
-		if opts.onlyPubFields && fld.vis != "pub" { continue }
+		if opts.onlyPubFields && fld.vis != .Pub { continue }
 
 		let fOverride = ExtractDirectTsTypeOverride(fld.attrs)
 		let fTsType = if fOverride.Len() > 0 { fOverride } else { MapLinTypeToTsWithAliases(ChooseTypeStr(fld.resolvedType, fld.typ), opts, aliases) }
@@ -1094,8 +1094,8 @@ fun RenderStructDecl(ps: PreparedStruct, indent: String, opts: Options, aliases:
 fun FindParamTsTypeOverride(attrs: List[gen.AttrInfo], paramName: String) -> String {
 	if paramName.Len() == 0 { return "" }
 	for a in attrs {
-		if a.name == "TsType" && a.Arg("param", 1).Trim() == paramName {
-			let v = a.Arg("ts", 0).Trim()
+		if a.name == "TsType" && (a.Arg("param", 1) ?? "").Trim() == paramName {
+			let v = (a.Arg("ts", 0) ?? "").Trim()
 			if v.Len() > 0 { return v }
 		}
 	}
@@ -1105,9 +1105,9 @@ fun FindParamTsTypeOverride(attrs: List[gen.AttrInfo], paramName: String) -> Str
 fun FindReturnTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
 	for a in attrs {
 		if a.name == "TsType" {
-			let target = a.Arg("param", 1).Trim()
+			let target = (a.Arg("param", 1) ?? "").Trim()
 			if target == "" || target == "return" {
-				let v = a.Arg("ts", 0).Trim()
+				let v = (a.Arg("ts", 0) ?? "").Trim()
 				if v.Len() > 0 { return v }
 			}
 		}
@@ -1328,7 +1328,7 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	for pe in prepEnums {
 		if seenTypeSyms.Has(pe.tsName) {
 			diags.Push(gen.GenDiagnostic{
-				severity: "error"
+				severity: .Error
 				file: pe.file
 				line: pe.line
 				message: "duplicate exported TypeScript type symbol \"" + pe.tsName + "\""
@@ -1339,7 +1339,7 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	for ps in prepStructs {
 		if seenTypeSyms.Has(ps.tsName) {
 			diags.Push(gen.GenDiagnostic{
-				severity: "error"
+				severity: .Error
 				file: ps.file
 				line: ps.line
 				message: "duplicate exported TypeScript type symbol \"" + ps.tsName + "\""
@@ -1352,7 +1352,7 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	for pf in prepFuncs {
 		if seenFuncSyms.Has(pf.tsName) {
 			diags.Push(gen.GenDiagnostic{
-				severity: "error"
+				severity: .Error
 				file: pf.file
 				line: pf.line
 				message: "duplicate exported TypeScript function symbol \"" + pf.tsName + "\""
@@ -1450,7 +1450,7 @@ pub fun GenerateDefault(snap: gen.Snapshot) -> String {
 pub fun GenerateFromJson(snapshotJson: String, opts: Options) -> Result[String, String] {
 	match gen.ParseSnapshot(snapshotJson) {
 		.Ok(snap) => .Ok(Generate(snap, opts))
-		.Err(e) => .Err(e)
+		.Err(e) => .Err(e.ToString())
 	}
 }
 
@@ -1461,7 +1461,7 @@ pub fun BuildGenOutput(snap: gen.Snapshot, opts: Options, outFileName: String) -
 	let content = GenerateInternal(snap, opts, diags)
 	var out = gen.GenOutput.New()
 	for d in diags {
-		if d.severity == "error" {
+		if d.severity == .Error {
 			out.Error(d.file, d.line, d.message)
 		} else {
 			out.Warning(d.file, d.line, d.message)
@@ -1479,12 +1479,18 @@ pub fun RunInput(inp: gen.GenInput, opts: Options, outFileName: String) -> I64 {
 		.Ok(s) => s
 		.Err(e) => {
 			var errOut = gen.GenOutput.New()
-			errOut.Error("lin.toml", 1, e)
-			return errOut.EmitTo(inp.outputDir, inp.diagOutPath)
+			errOut.Error("lin.toml", 1, e.ToString())
+			return match errOut.EmitTo(inp.outputDir, inp.diagOutPath) {
+				.Ok(st) => st.ExitCode()
+				.Err(_) => 1
+			}
 		}
 	}
 	let out = BuildGenOutput(snap, opts, outFileName)
-	out.EmitTo(inp.outputDir, inp.diagOutPath)
+	match out.EmitTo(inp.outputDir, inp.diagOutPath) {
+		.Ok(st) => st.ExitCode()
+		.Err(_) => 1
+	}
 }
 
 fun ParseTargetModeStr(raw: String, fallback: TargetMode) -> TargetMode {
@@ -1598,7 +1604,13 @@ fun ApplyEnvAndArgsOverrides(baseOpts: Options, baseFile: String, args: List[Str
 /// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `Options` and filename.
 /// Honors `LIN_GEN_*` compiler variables, `LIN_DTS_*` overrides, and standalone CLI flags.
 pub fun RunCliWithOptions(defaultOpts: Options, defaultFileName: String) -> I64 {
-	var inp = gen.ReadInput()
+	var inp = match gen.ReadInput() {
+		.Ok(v) => v
+		.Err(e) => {
+			os.WriteStderr("dts: " + e.ToString() + "\n")
+			return 1
+		}
+	}
 	let cli = ApplyEnvAndArgsOverrides(defaultOpts, defaultFileName, os.Args())
 	if inp.snapshotJson.Len() == 0 && cli.customSnapPath.Len() > 0 {
 		inp.snapshotPath = cli.customSnapPath
