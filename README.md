@@ -22,7 +22,7 @@ Pure-Lin, zero-dependency `std.gen` TypeScript `.d.ts` declaration generator for
 
 ```toml
 [dependencies]
-"lin-community/dts" = "0.1.4"
+"lin-community/dts" = "0.1.5"
 ```
 
 ```bash
@@ -40,7 +40,7 @@ version = "0.1.0"
 entry = "src"
 
 [dependencies]
-"lin-community/dts" = "0.1.4"
+"lin-community/dts" = "0.1.5"
 
 [[generators]]
 name = "dts-gen"
