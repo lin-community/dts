@@ -1342,10 +1342,10 @@ fun TestTypeDepthLimitAcrossRecursivePaths(t: ^testing.Test) {
 		let badType = NestTypeWith(prefix, suffix, rejected, "I32")
 		match TryMapLinTypeToTs(okType, opts) {
 			.Ok(_) => {}
-			.Err(e) => t.Fail("expected MAX_TYPE_DEPTH nesting to be accepted for path " + I64ToString(idx) + ": " + e)
+			.Err(e) => t.Fail("expected MAX_TYPE_DEPTH nesting to be accepted for path " + idx.ToString() + ": " + e)
 		}
 		match TryMapLinTypeToTs(badType, opts) {
-			.Ok(_) => t.Fail("expected > MAX_TYPE_DEPTH nesting to be rejected for path " + I64ToString(idx))
+			.Ok(_) => t.Fail("expected > MAX_TYPE_DEPTH nesting to be rejected for path " + idx.ToString())
 			.Err(e) => t.Assert(e.Contains("MAX_TYPE_DEPTH"))
 		}
 		idx += 1

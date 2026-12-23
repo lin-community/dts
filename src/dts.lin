@@ -386,7 +386,7 @@ pub const MAX_TYPE_DEPTH: I64 = 64
 const TYPE_DEPTH_ERROR_MARKER: String = "MAX_TYPE_DEPTH"
 
 fun TypeDepthLimitMessage(depth: I64) -> String {
-	"Lin type nesting depth " + I64ToString(depth) + " exceeds " + TYPE_DEPTH_ERROR_MARKER + " (" + I64ToString(MAX_TYPE_DEPTH) + ")"
+	"Lin type nesting depth " + depth.ToString() + " exceeds " + TYPE_DEPTH_ERROR_MARKER + " (" + MAX_TYPE_DEPTH.ToString() + ")"
 }
 
 @NoGC
@@ -678,7 +678,7 @@ fun MapLinFuncSigToTsResult(paramsInner: String, retRaw: String, opts: Options, 
 				.Ok(v) => v
 				.Err(e) => return .Err(e)
 			}
-			sb.Append("arg" + I64ToString(i) + ": " + mappedType)
+			sb.Append("arg" + i.ToString() + ": " + mappedType)
 		}
 		i += 1
 	}
@@ -1335,15 +1335,15 @@ fun FormatFuncSignatureTail(fn: gen.FuncInfo, opts: Options, aliases: Map[String
 		} else if p.name.Trim().Len() > 0 {
 			SanitizeTsIdent(p.name)
 		} else {
-			"arg" + I64ToString(idx)
+			"arg" + idx.ToString()
 		}
 		var finalIdent = baseIdent
 		if usedNames.Has(finalIdent) {
 			var suffix = 1
-			for usedNames.Has(baseIdent + "_" + I64ToString(suffix)) {
+			for usedNames.Has(baseIdent + "_" + suffix.ToString()) {
 				suffix += 1
 			}
-			finalIdent = baseIdent + "_" + I64ToString(suffix)
+			finalIdent = baseIdent + "_" + suffix.ToString()
 		}
 		usedNames.Add(finalIdent)
 
