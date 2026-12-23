@@ -1464,3 +1464,27 @@ fun TestStdGen020OptionalAttrArgsVisibilityAndPhase(t: ^testing.Test) {
 	t.Equal(gen.Visibility.Internal.ToString(), "internal")
 	t.Equal(gen.DiagnosticSeverity.Warning.ToString(), "warning")
 }
+
+@Test
+fun TestCliScanShortOutStdoutAndSharedUtilDelegation(t: ^testing.Test) {
+	// Short `-o` flag, `--stdout`, and last-flag-wins precedence with `--out`
+	let cli1 = ApplyEnvAndArgsOverrides(Options.Default(), "index.d.ts", ["dtsgen", "-o", "short.d.ts", "--stdout", "--mode", "both", "--i64", "bigint", "--unknown-flag", "ignored"])
+	t.Equal(cli1.outFile, "short.d.ts")
+	t.Assert(cli1.toStdout)
+	t.Assert(cli1.opts.mode == .Both)
+	t.Assert(cli1.opts.i64AsBigInt)
+
+	let cli2 = ApplyEnvAndArgsOverrides(Options.Default(), "index.d.ts", ["dtsgen", "-o", "first.d.ts", "--out", "second.d.ts"])
+	t.Equal(cli2.outFile, "second.d.ts")
+	t.Assert(!cli2.toStdout)
+
+	let cli3 = ApplyEnvAndArgsOverrides(Options.Default(), "index.d.ts", ["dtsgen", "--out", "first.d.ts", "-o", "last.d.ts"])
+	t.Equal(cli3.outFile, "last.d.ts")
+
+	// Additional delegated TS keyword / identifier edge vectors
+	t.Assert(IsReservedTsKeyword("await"))
+	t.Assert(IsReservedTsKeyword("yield"))
+	t.Equal(SanitizeTsIdent("$ok"), "$ok")
+	t.Equal(SanitizeTsIdent("123abc"), "_123abc")
+	t.Equal(SanitizeTsIdent("   "), "arg")
+}
