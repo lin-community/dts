@@ -1,0 +1,39 @@
+# Lin Programming Language — LLM Reference (lin 0.21.0)
+
+> Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
+
+## Syntax & Anti-Hallucination Quick Reference
+- **Declarations**: `fun Name(a: I64, b: String) -> I64 { ... }`, `let x = 1` (immutable), `var y = 2` (mutable), `const N = 10`. Visibility: `pub`, `internal`, or private by default. No `fn`, `mut`, `:=`, or mandatory semicolons.
+- **Methods & Traits**: `def Point { pub fun Len(self) -> F64 { ... }; pub fun Move(var self, dx: F64) { ... } }` and `def Point: ToString { ... }` (use `def`, NOT `impl`).
+- **Types & Generics**: `I8/I16/I32/I64/I128/ISize`, `U8/U16/U32/U64/U128/USize`, `F16/F32/F64`, `Bool`, `Char`, `String`, `Unit` (`F16`/`I128`/`U128` are non-FFI-safe across `@Extern`/`@Export`). Generics use brackets: `List[T]`, `Map[K, V]`, `Set[T]`, `?T` (`Option[T]`), `T ! E` (`Result[T, E]`), `^T` (heap ref), `*T` (unsafe raw ptr).
+- **Literals & Strings**: list `[1, 2]`, map `["k": 1]`, empty map `[:]`, struct `Point{ x: 1; y: 2 }` (separate inline fields with `;` or newlines, NOT `,`), byte literal `b'a'`, string interpolation `"hi ${name}"`, multiline indent-stripped `"""..."""` (content begins on next line), and raw strings `#"no "escape""#` / `#"""..."""#`.
+- **Control Flow**: `if cond { ... } else { ... }`, `if let .Some(v) = opt { ... }`, `for x in xs { ... }`, `for cond { ... }` (NO `while` keyword), `match v { .Ok(x) => x; .Err(e) => ... }`, `defer { ... }`.
+- **Error Handling**: `Result[T, E]` is written `T ! E` with `.Ok(v)` / `.Err(e)`. Propagate errors with prefix `try expr` (NOT postfix `?`). Coalesce `?T` with `opt ?? fallback`.
+- **Concurrency**: `let tk = spawn { ... }; tk.Join()`, `Channel[T].New(cap)` (`ch <- v`, `<-ch`), `Mutex[T].New(init)` (`.With[R]((st) => ...)` / `.Get()` / `.Set(v)`).
+- **Attributes & Testing**: `@Test fun TestFoo(t: ^testing.Test)`, `@Bench fun BenchFoo(b: ^testing.Bench)`, `@Derive(.Ord, .ToString)`, `@When(BuildTarget.OS == .Windows)`, `@file:When(...)`, `@Embed("file")`, `@Extern("sym", abi: "c")`.
+- **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
+
+## Module `src`
+Pure-Lin `std.gen` TypeScript `.d.ts` declaration generator for Lin WebAssembly and ES Module JS exports.
+- `pub struct TsExport { pub name: String pub doc: String }` — Marks a struct, enum, or function for TypeScript `.d.ts` declaration emission,
+- `pub struct TsSkip {}` — Excludes an exported function, struct, enum, or struct field from `.d.ts` emission.
+- `pub struct TsType { pub ts: String pub param: String }` — Overrides the generated TypeScript type for a struct field, function parameter, return type, or type declaration.
+- `pub enum TargetMode { EsModule WasmExports Both }` — Output declaration flavor matching Lin's JavaScript (`.mjs`) and WebAssembly (`wasm32-*`) targets.
+- `pub struct Options { pub mode: TargetMode pub i64AsBigInt: Bool pub includeAllExportAttrs: Bool pub moduleName: String pub wasmInterfaceName: String pub readonlyFields: Bool pub onlyPubFields: Bool pub includePubTypes: Bool pub emitBanner: Bool }` — Configuration controlling TypeScript `.d.ts` declaration generation.
+- `pub fun Options.Default() -> Options` — Returns default options (`EsModule`, `i64AsBigInt = true`, `includeAllExportAttrs = true`).
+- `pub fun Options.EsModule() -> Options` — Returns options configured for `--target js` / `js-web` ES Module outputs.
+- `pub fun Options.Wasm() -> Options` — Returns options configured for `--target wasm32-*` WebAssembly instance exports.
+- `pub fun Options.Both() -> Options` — Returns options emitting both ES Module declarations and `WasmExports` / `instantiate` typings.
+- `pub fun IsReservedTsKeyword(ident: String) -> Bool` — Returns `true` if `ident` is a JavaScript or TypeScript reserved keyword or strict-mode restricted binding name.
+- `pub fun SanitizeTsIdent(ident: String) -> String` — Sanitizes a Lin parameter or variable identifier into a valid TypeScript parameter binding identifier.
+- `pub const MAX_TYPE_DEPTH: I64` — Maximum recursive nesting depth accepted while mapping a Lin type to its TypeScript form.
+- `pub fun TryMapLinTypeToTs(linType: String, opts: Options) -> Result[String,String]` — Translates a Lin type signature into TypeScript, returning `.Err` if its nesting exceeds `MAX_TYPE_DEPTH`.
+- `pub fun MapLinTypeToTs(linType: String, opts: Options) -> String` — Translates a Lin type signature (e.g. `?List[Map[String, I32]]`, `I64`, `*U8`, `T ! E`, `Page[User]`)
+- `pub fun Generate(snap: gen.Snapshot, opts: Options) -> String` — Generates a deterministic TypeScript `.d.ts` declaration document from a parsed `std.gen.Snapshot`.
+- `pub fun GenerateDefault(snap: gen.Snapshot) -> String` — Generates a deterministic TypeScript `.d.ts` declaration document using `Options.Default()`.
+- `pub fun GenerateFromJson(snapshotJson: String, opts: Options) -> Result[String,String]` — Parses a `lin inspect --format json` / `std.gen` semantic snapshot JSON string and emits `.d.ts` declarations.
+- `pub fun BuildGenOutput(snap: gen.Snapshot, opts: Options, outFileName: String) -> gen.GenOutput` — Builds a `std.gen.GenOutput` containing the generated `.d.ts` file (`outFileName`, defaulting to `"index.d.ts"`)
+- `pub fun RunInput(inp: gen.GenInput, opts: Options, outFileName: String) -> I64` — Executes the `.d.ts` generator against an explicit `std.gen.GenInput` context, writing outputs and diagnostics.
+- `pub fun RunCliWithOptions(defaultOpts: Options, defaultFileName: String) -> I64` — Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `Options` and filename.
+- `pub fun RunCli() -> I64` — Standard `pub fun Main() -> I64 { dts.RunCli() }` entrypoint for `lin.toml` `[[generators]]` (`phase = "sem"`).
+
