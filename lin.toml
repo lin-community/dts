@@ -1,6 +1,6 @@
 [package]
 name = "dts"
-version = "0.1.8"
+version = "0.1.9"
 lin = ">=0.21.0"
 entry = "src"
 description = "Pure-Lin std.gen TypeScript .d.ts declaration generator for Lin WebAssembly and ES Module JS exports."

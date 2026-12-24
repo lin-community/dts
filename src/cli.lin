@@ -1,0 +1,175 @@
+// CLI flags, environment overrides, and `std.gen` IO runner.
+
+import bridge_core
+import gen_kit
+import std.fs
+import std.gen
+import std.io
+import std.os
+import std.strings
+
+pub fun RunInput(inp: gen.GenInput, opts: Options, outFileName: String) -> I64 {
+	let snap = match gen.ParseSnapshot(inp.snapshotJson) {
+		.Ok(s) => s
+		.Err(e) => {
+			var errOut = gen.GenOutput.New()
+			errOut.Error("lin.toml", 1, e.ToString())
+			return EmitExitCode(errOut.EmitTo(inp.outputDir, inp.diagOutPath))
+		}
+	}
+	let out = BuildGenOutput(snap, opts, outFileName)
+	EmitExitCode(out.EmitTo(inp.outputDir, inp.diagOutPath))
+}
+
+fun DtsEmitProfile() -> bridge_core.EmitProfile {
+	bridge_core.EmitProfile{ appName: "dts" }
+}
+
+fun EmitExitCode(res: gen.EmitStatus ! io.IoError) -> I64 {
+	bridge_core.EmitExitCode(res, DtsEmitProfile())
+}
+
+fun ParseTargetModeStr(raw: String, fallback: TargetMode) -> TargetMode {
+	match gen_kit.AsciiLower(raw.Trim()) {
+		"es" | "esmodule" | "es-module" | "js" | "mjs" => .EsModule
+		"wasm" | "wasm32" | "wasmexports" | "wasm-exports" => .WasmExports
+		"both" | "all" | "hybrid" => .Both
+		_ => fallback
+	}
+}
+
+struct CliOverrides {
+	opts: Options
+	outFile: String
+	customSnapPath: String
+	toStdout: Bool
+}
+
+fun DtsCliBindings() -> List[bridge_core.CliBinding] {
+	[bridge_core.CliBinding{
+		key: "mode"
+		flag: "--mode"
+		envName: "LIN_DTS_MODE"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "i64"
+		flag: "--i64"
+		envName: "LIN_DTS_I64"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "module"
+		flag: "--module"
+		envName: "LIN_DTS_MODULE"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "outFile"
+		flag: "--out"
+		envName: "LIN_DTS_FILE"
+		kind: .StringValue
+	}, bridge_core.CliBinding{ key: "outFile"; flag: "-o"; kind: .StringValue }, bridge_core.CliBinding{
+		key: "onlyTsExport"
+		envName: "LIN_DTS_ONLY_TSEXPORT"
+		kind: .BoolValue
+	}, bridge_core.CliBinding{ key: "onlyTsExport"; flag: "--only-ts-export"; kind: .SetTrue }, bridge_core.CliBinding{ key: "pubTypes"; envName: "LIN_DTS_PUB_TYPES"; kind: .BoolValue }, bridge_core.CliBinding{ key: "pubTypes"; flag: "--pub-types"; kind: .SetTrue }, bridge_core.CliBinding{ key: "readonly"; flag: "--readonly"; kind: .SetTrue }, bridge_core.CliBinding{ key: "emitBanner"; flag: "--no-banner"; kind: .SetFalse }, bridge_core.CliBinding{ key: "stdout"; flag: "--stdout"; kind: .SetTrue }]
+}
+
+fun ApplyEnvAndArgsOverrides(baseOpts: Options, baseFile: String, args: List[String]) -> CliOverrides {
+	var opts = baseOpts
+	var outFile = if baseFile.Trim().Len() > 0 { baseFile.Trim() } else { DEFAULT_OUT_FILE }
+	var toStdout = false
+
+	let scan = bridge_core.ScanCliAndEnv(args, DtsCliBindings())
+	if let .Some(v) = scan.StringOf("mode") {
+		opts.mode = ParseTargetModeStr(v, opts.mode)
+	}
+	if let .Some(v) = scan.StringOf("i64") {
+		let lower = gen_kit.AsciiLower(v)
+		if lower == "bigint" {
+			opts.i64AsBigInt = true
+		} else if lower == "number" {
+			opts.i64AsBigInt = false
+		}
+	}
+	if let .Some(v) = scan.StringOf("module") {
+		opts.moduleName = v
+	}
+	if let .Some(v) = scan.StringOf("outFile") {
+		outFile = v
+	}
+	if let .Some(v) = scan.BoolOf("onlyTsExport") {
+		opts.includeAllExportAttrs = !v
+	}
+	if let .Some(v) = scan.BoolOf("pubTypes") {
+		opts.includePubTypes = v
+	}
+	if let .Some(v) = scan.BoolOf("readonly") {
+		opts.readonlyFields = v
+	}
+	if let .Some(v) = scan.BoolOf("emitBanner") {
+		opts.emitBanner = v
+	}
+	if let .Some(v) = scan.BoolOf("stdout") {
+		toStdout = v
+	}
+
+	CliOverrides{
+		opts: opts
+		outFile: outFile
+		customSnapPath: scan.snapshotPath
+		toStdout: toStdout
+	}
+}
+
+/// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `Options` and filename.
+/// Honors `LIN_GEN_*` compiler variables, `LIN_DTS_*` overrides, and standalone CLI flags.
+pub fun RunCliWithOptions(defaultOpts: Options, defaultFileName: String) -> I64 {
+	var inp = match gen.ReadInput() {
+		.Ok(v) => v
+		.Err(e) => {
+			os.WriteStderr("dts: " + e.ToString() + "\n")
+			return 1
+		}
+	}
+	let cli = ApplyEnvAndArgsOverrides(defaultOpts, defaultFileName, os.Args())
+	if inp.snapshotJson.Len() == 0 && cli.customSnapPath.Len() > 0 {
+		inp.snapshotPath = cli.customSnapPath
+		match fs.ReadText(cli.customSnapPath) {
+			.Ok(txt) => {
+				inp.snapshotJson = txt
+			}
+			.Err(e) => {
+				os.WriteStderr("dts: " + e.ToString() + "\n")
+				return 1
+			}
+		}
+	}
+
+	if cli.toStdout || inp.outputDir.Len() == 0 && cli.customSnapPath.Len() > 0 {
+		match GenerateFromJson(inp.snapshotJson, cli.opts) {
+			.Ok(dtsText) => {
+				if cli.toStdout {
+					os.WriteStdout(dtsText)
+					return 0
+				}
+				match fs.WriteText(cli.outFile, dtsText) {
+					.Ok(_) => return 0
+					.Err(e) => {
+						os.WriteStderr("dts: " + e.ToString() + "\n")
+						return 1
+					}
+				}
+			}
+			.Err(e) => {
+				os.WriteStderr("dts: " + e + "\n")
+				return 1
+			}
+		}
+	}
+
+	RunInput(inp, cli.opts, cli.outFile)
+}
+
+/// Standard `pub fun Main() -> I64 { dts.RunCli() }` entrypoint for `lin.toml` `[[generators]]` (`phase = "sem"`).
+pub fun RunCli() -> I64 {
+	RunCliWithOptions(Options.Default(), DEFAULT_OUT_FILE)
+}

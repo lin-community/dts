@@ -1,0 +1,497 @@
+// JSDoc and TypeScript `.d.ts` declaration rendering.
+
+import bridge_core
+import gen_kit
+import std.gen
+import std.strings
+
+fun AppendJsDoc(sb: StringBuilder, indent: String, doc: String, hasDeprecated: Bool, deprecatedMsg: String) {
+	let cleanDoc = SanitizeJsDocText(doc)
+	let cleanDep = SanitizeJsDocText(deprecatedMsg)
+	if cleanDoc.Len() == 0 && !hasDeprecated { return }
+	let depLine = if !hasDeprecated {
+		""
+	} else if cleanDep.Len() > 0 {
+		"@deprecated " + cleanDep
+	} else {
+		"@deprecated"
+	}
+
+	if cleanDoc.Len() > 0 && !cleanDoc.Contains("\n") && !hasDeprecated {
+		sb.Append(indent)
+		sb.Append("/** ")
+		sb.Append(cleanDoc)
+		sb.Append(" */\n")
+		return
+	}
+	if cleanDoc.Len() == 0 && hasDeprecated && !depLine.Contains("\n") {
+		sb.Append(indent)
+		sb.Append("/** ")
+		sb.Append(depLine)
+		sb.Append(" */\n")
+		return
+	}
+
+	sb.Append(indent + "/**\n")
+	if cleanDoc.Len() > 0 {
+		for ln in cleanDoc.Split("\n") {
+			let t = ln.Trim()
+			if t.Len() > 0 {
+				sb.Append(indent + " * " + t + "\n")
+			} else {
+				sb.Append(indent + " *\n")
+			}
+		}
+	}
+	if hasDeprecated {
+		for ln in depLine.Split("\n") {
+			sb.Append(indent + " * " + ln.Trim() + "\n")
+		}
+	}
+	sb.Append(indent + " */\n")
+}
+
+// Maps a declaration type at fresh depth `0`; records a source-mapped diagnostic and emits
+// `"unknown"` when the type exceeds `MAX_TYPE_DEPTH`.
+fun MapTypeWithDiagnostics(linType: String, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic], file: String, line: I64) -> String {
+	var out = "unknown"
+	match MapLinTypeToTsWithAliasesDepth(linType, opts, aliases, 0) {
+		.Ok(ts) => {
+			out = ts
+		}
+		.Err(msg) => {
+			diags.Push(gen.GenDiagnostic{
+				severity: .Error
+				file: file
+				line: line
+				message: msg
+			})
+		}
+	}
+	out
+}
+
+fun RenderEnumDecl(pe: PreparedEnum, indent: String, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+	let sb = StringBuilder.New()
+	AppendJsDoc(sb, indent, pe.doc, pe.hasDeprecated, pe.deprecatedMsg)
+	let tpStr = FormatTypeParamsAngle(pe.info.typeParams)
+	if pe.overrideTsType.Len() > 0 {
+		sb.Append(indent + "export type " + pe.tsName + tpStr + " = " + pe.overrideTsType + ";")
+		return sb.Build()
+	}
+	if pe.info.variants.Len() == 0 {
+		sb.Append(indent + "export type " + pe.tsName + tpStr + " = never;")
+		return sb.Build()
+	}
+
+	var hasPayloads = false
+	for vr in pe.info.variants {
+		if vr.payloadTypes.Len() > 0 {
+			hasPayloads = true
+		}
+	}
+
+	sb.Append(indent + "export type " + pe.tsName + tpStr + " = ")
+	if !hasPayloads {
+		var i = 0
+		for vr in pe.info.variants {
+			if i > 0 {
+				sb.Append(" | ")
+			}
+			sb.Append("\"" + EscapeTsString(vr.name) + "\"")
+			i += 1
+		}
+		sb.Append(";")
+		return sb.Build()
+	}
+
+	var vi = 0
+	for vr in pe.info.variants {
+		if vi > 0 {
+			sb.Append(" | ")
+		}
+		let tagEsc = EscapeTsString(vr.name)
+		if vr.payloadTypes.Len() == 0 {
+			sb.Append("{ readonly tag: \"" + tagEsc + "\" }")
+		} else {
+			sb.Append("{ readonly tag: \"" + tagEsc + "\"; readonly value: [")
+			var pi = 0
+			for pt in vr.payloadTypes {
+				if pi > 0 {
+					sb.Append(", ")
+				}
+				sb.Append(MapTypeWithDiagnostics(pt, opts, aliases, diags, pe.file, pe.line))
+				pi += 1
+			}
+			sb.Append("] }")
+		}
+		vi += 1
+	}
+	sb.Append(";")
+	sb.Build()
+}
+
+fun RenderStructDecl(ps: PreparedStruct, indent: String, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+	let sb = StringBuilder.New()
+	AppendJsDoc(sb, indent, ps.doc, ps.hasDeprecated, ps.deprecatedMsg)
+	let tpStr = FormatTypeParamsAngle(ps.info.typeParams)
+	if ps.overrideTsType.Len() > 0 {
+		sb.Append(indent + "export type " + ps.tsName + tpStr + " = " + ps.overrideTsType + ";")
+		return sb.Build()
+	}
+
+	let fieldLines: List[String] = []
+	for fld in ps.info.fields {
+		if bridge_core.AttrsHas(fld.attrs, "TsSkip") { continue }
+		if opts.onlyPubFields && fld.vis != .Pub { continue }
+
+		let fOverride = ExtractDirectTsTypeOverride(fld.attrs)
+		let fTsType = if fOverride.Len() > 0 { fOverride } else { MapTypeWithDiagnostics(bridge_core.ChooseTypeStr(fld.resolvedType, fld.typ), opts, aliases, diags, ps.file, ps.line) }
+		let ro = if fld.isLet || opts.readonlyFields { "readonly " } else { "" }
+		let propName = if gen_kit.IsValidTsBareIdent(fld.name) { fld.name } else { "\"" + EscapeTsString(fld.name) + "\"" }
+		let fDep = ExtractDeprecatedInfo(fld.attrs)
+		let fsb = StringBuilder.New()
+		AppendJsDoc(fsb, indent + TS_INDENT, "", fDep.has, fDep.msg)
+		fsb.Append(indent + TS_INDENT + ro + propName + ": " + fTsType + ";")
+		fieldLines.Push(fsb.Build())
+	}
+
+	if fieldLines.Len() == 0 {
+		sb.Append(indent + "export interface " + ps.tsName + tpStr + " {}")
+		return sb.Build()
+	}
+
+	sb.Append(indent + "export interface " + ps.tsName + tpStr + " {\n")
+	var fi = 0
+	for ln in fieldLines {
+		if fi > 0 {
+			sb.Append("\n")
+		}
+		sb.Append(ln)
+		fi += 1
+	}
+	sb.Append("\n" + indent + "}")
+	sb.Build()
+}
+
+fun FormatFuncSignatureTail(fn: gen.FuncInfo, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+	let sb = StringBuilder.New()
+	sb.Append(FormatTypeParamsAngle(fn.typeParams))
+	sb.Append("(")
+	let usedNames: Set[String] = []
+	var idx = 0
+	for p in fn.params {
+		if idx > 0 {
+			sb.Append(", ")
+		}
+		let baseIdent = if p.isSelf {
+			"self"
+		} else if p.name.Trim().Len() > 0 {
+			SanitizeTsIdent(p.name)
+		} else {
+			"arg" + idx.ToString()
+		}
+		var finalIdent = baseIdent
+		if usedNames.Has(finalIdent) {
+			var suffix = 1
+			for usedNames.Has(baseIdent + "_" + suffix.ToString()) {
+				suffix += 1
+			}
+			finalIdent = baseIdent + "_" + suffix.ToString()
+		}
+		usedNames.Add(finalIdent)
+
+		let paramOverride = FindParamTsTypeOverride(fn.attrs, p.name.Trim())
+		var paramTs = if paramOverride.Len() > 0 { paramOverride } else { MapTypeWithDiagnostics(bridge_core.ChooseTypeStr(p.resolvedType, p.typ), opts, aliases, diags, fn.file, fn.line) }
+
+		if p.isVariadic {
+			if paramOverride.Len() == 0 && !paramTs.EndsWith("[]") {
+				paramTs = WrapTsArrayElem(paramTs) + "[]"
+			}
+			sb.Append("..." + finalIdent + ": " + paramTs)
+		} else {
+			sb.Append(finalIdent + ": " + paramTs)
+		}
+		idx += 1
+	}
+	sb.Append("): ")
+	let retOverride = FindReturnTsTypeOverride(fn.attrs)
+	let retTs = if retOverride.Len() > 0 { retOverride } else { MapTypeWithDiagnostics(bridge_core.ChooseTypeStr(fn.resolvedRetType, fn.retType), opts, aliases, diags, fn.file, fn.line) }
+	sb.Append(retTs)
+	sb.Build()
+}
+
+fun RenderEsFunctionDecl(pf: PreparedFunc, indent: String, inAmbientModule: Bool, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+	let sb = StringBuilder.New()
+	AppendJsDoc(sb, indent, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
+	let sigTail = FormatFuncSignatureTail(pf.info, opts, aliases, diags)
+	if gen_kit.IsValidTsBareIdent(pf.tsName) && !IsReservedTsKeyword(pf.tsName) {
+		sb.Append(indent + "export function " + pf.tsName + sigTail + ";")
+		return sb.Build()
+	}
+	let localName = "_dts_" + SanitizeTsIdent(pf.tsName)
+	let declPrefix = if inAmbientModule { "function " } else { "declare function " }
+	let exportAlias = if gen_kit.IsValidTsBareIdent(pf.tsName) { pf.tsName } else { "\"" + EscapeTsString(pf.tsName) + "\"" }
+	sb.Append(indent + declPrefix + localName + sigTail + ";\n")
+	sb.Append(indent + "export { " + localName + " as " + exportAlias + " };")
+	sb.Build()
+}
+
+fun RenderWasmExportsBlocks(funcs: List[PreparedFunc], indent: String, emitInstantiateFn: Bool, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> List[String] {
+	let blocks: List[String] = []
+	let wasmIface = if opts.wasmInterfaceName.Trim().Len() > 0 { opts.wasmInterfaceName.Trim() } else { DEFAULT_WASM_IFACE }
+
+	let wsb = StringBuilder.New()
+	wsb.Append(indent + "export interface " + wasmIface + " {\n")
+	wsb.Append(indent + TS_INDENT + "memory: WebAssembly.Memory;")
+	for pf in funcs {
+		wsb.Append("\n")
+		AppendJsDoc(wsb, indent + TS_INDENT, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
+		let memberName = if gen_kit.IsValidTsBareIdent(pf.tsName) { pf.tsName } else { "\"" + EscapeTsString(pf.tsName) + "\"" }
+		wsb.Append(indent + TS_INDENT + memberName + FormatFuncSignatureTail(pf.info, opts, aliases, diags) + ";")
+	}
+	wsb.Append("\n" + indent + "}")
+	blocks.Push(wsb.Build())
+
+	let isb = StringBuilder.New()
+	isb.Append(indent + "export interface WasmInstance {\n")
+	isb.Append(indent + "  readonly exports: " + wasmIface + ";\n")
+	isb.Append(indent + "}")
+	blocks.Push(isb.Build())
+
+	let ssb = StringBuilder.New()
+	ssb.Append(indent + "export interface WasmInstantiatedSource {\n")
+	ssb.Append(indent + "  readonly instance: WasmInstance;\n")
+	ssb.Append(indent + "  readonly module: WebAssembly.Module;\n")
+	ssb.Append(indent + "}")
+	blocks.Push(ssb.Build())
+
+	if emitInstantiateFn {
+		let fsb = StringBuilder.New()
+		fsb.Append(indent + "export function instantiate(\n")
+		fsb.Append(indent + "  source: ArrayBuffer | ArrayBufferView | WebAssembly.Module,\n")
+		fsb.Append(indent + "  imports?: WebAssembly.Imports\n")
+		fsb.Append(indent + "): Promise<WasmInstantiatedSource>;")
+		blocks.Push(fsb.Build())
+	}
+
+	blocks
+}
+
+fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagnostic]) -> String {
+	let aliases: Map[String, String] = [:]
+
+	// First pass: register type aliases & module demangling mappings across all snapshot structs and enums.
+	for en in snap.enums {
+		if bridge_core.AttrsHas(en.attrs, "TsSkip") {
+			let directOverride = ExtractDirectTsTypeOverride(en.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, en.name, aliases)
+			}
+			continue
+		}
+		if ShouldExportEnum(en, opts) {
+			let tsName = ResolveExportedTypeName(en.name, en.attrs)
+			RegisterSnapshotTypeAliases(en.modAlias, en.name, tsName, aliases)
+		} else {
+			let directOverride = ExtractDirectTsTypeOverride(en.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(en.modAlias, en.name, en.name, aliases)
+			}
+		}
+	}
+
+	for st in snap.structs {
+		if bridge_core.AttrsHas(st.attrs, "TsSkip") {
+			let directOverride = ExtractDirectTsTypeOverride(st.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, st.name, aliases)
+			}
+			continue
+		}
+		if ShouldExportStruct(st, opts) {
+			let tsName = ResolveExportedTypeName(st.name, st.attrs)
+			RegisterSnapshotTypeAliases(st.modAlias, st.name, tsName, aliases)
+		} else {
+			let directOverride = ExtractDirectTsTypeOverride(st.attrs)
+			if directOverride.Len() > 0 {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, directOverride, aliases)
+			} else {
+				RegisterSnapshotTypeAliases(st.modAlias, st.name, st.name, aliases)
+			}
+		}
+	}
+
+	// Collect exported enums, structs, and functions.
+	var prepEnums: List[PreparedEnum] = []
+	for en in snap.enums {
+		if !ShouldExportEnum(en, opts) { continue }
+		let tsName = ResolveExportedTypeName(en.name, en.attrs)
+		let dep = ExtractDeprecatedInfo(en.attrs)
+		prepEnums.Push(PreparedEnum{
+			tsName: tsName
+			file: en.file
+			line: en.line
+			doc: ExtractDocText(en.attrs)
+			hasDeprecated: dep.has
+			deprecatedMsg: dep.msg
+			overrideTsType: ExtractDirectTsTypeOverride(en.attrs)
+			info: en
+		})
+	}
+	SortPreparedEnums(var prepEnums)
+
+	var prepStructs: List[PreparedStruct] = []
+	for st in snap.structs {
+		if !ShouldExportStruct(st, opts) { continue }
+		let tsName = ResolveExportedTypeName(st.name, st.attrs)
+		let dep = ExtractDeprecatedInfo(st.attrs)
+		prepStructs.Push(PreparedStruct{
+			tsName: tsName
+			file: st.file
+			line: st.line
+			doc: ExtractDocText(st.attrs)
+			hasDeprecated: dep.has
+			deprecatedMsg: dep.msg
+			overrideTsType: ExtractDirectTsTypeOverride(st.attrs)
+			info: st
+		})
+	}
+	SortPreparedStructs(var prepStructs)
+
+	var prepFuncs: List[PreparedFunc] = []
+	for fn in snap.functions {
+		if !ShouldExportFunc(fn, opts) { continue }
+		let tsName = ResolveExportedFuncSymbol(fn)
+		let dep = ExtractDeprecatedInfo(fn.attrs)
+		prepFuncs.Push(PreparedFunc{
+			tsName: tsName
+			file: fn.file
+			line: fn.line
+			doc: ExtractDocText(fn.attrs)
+			hasDeprecated: dep.has
+			deprecatedMsg: dep.msg
+			info: fn
+		})
+	}
+	SortPreparedFuncs(var prepFuncs)
+
+	// Check for duplicate exported type names and function symbols, emitting source-mapped errors into `diags`.
+	let seenTypeSyms: Set[String] = []
+	for pe in prepEnums {
+		if seenTypeSyms.Has(pe.tsName) {
+			diags.Push(gen.GenDiagnostic{
+				severity: .Error
+				file: pe.file
+				line: pe.line
+				message: "duplicate exported TypeScript type symbol \"" + pe.tsName + "\""
+			})
+		}
+		seenTypeSyms.Add(pe.tsName)
+	}
+	for ps in prepStructs {
+		if seenTypeSyms.Has(ps.tsName) {
+			diags.Push(gen.GenDiagnostic{
+				severity: .Error
+				file: ps.file
+				line: ps.line
+				message: "duplicate exported TypeScript type symbol \"" + ps.tsName + "\""
+			})
+		}
+		seenTypeSyms.Add(ps.tsName)
+	}
+
+	let seenFuncSyms: Set[String] = []
+	for pf in prepFuncs {
+		if seenFuncSyms.Has(pf.tsName) {
+			diags.Push(gen.GenDiagnostic{
+				severity: .Error
+				file: pf.file
+				line: pf.line
+				message: "duplicate exported TypeScript function symbol \"" + pf.tsName + "\""
+			})
+		}
+		seenFuncSyms.Add(pf.tsName)
+	}
+
+	let modName = opts.moduleName.Trim()
+	let inAmbient = modName.Len() > 0
+	let indent = if inAmbient { TS_INDENT } else { "" }
+
+	let blocks: List[String] = []
+	for pe in prepEnums {
+		blocks.Push(RenderEnumDecl(pe, indent, opts, aliases, diags))
+	}
+	for ps in prepStructs {
+		blocks.Push(RenderStructDecl(ps, indent, opts, aliases, diags))
+	}
+
+	let emitEs = match opts.mode {
+		.EsModule | .Both => true
+		.WasmExports => false
+	}
+
+	let emitWasm = match opts.mode {
+		.WasmExports | .Both => true
+		.EsModule => false
+	}
+
+	if emitEs {
+		for pf in prepFuncs {
+			blocks.Push(RenderEsFunctionDecl(pf, indent, inAmbient, opts, aliases, diags))
+		}
+	}
+
+	if emitWasm {
+		let canEmitInstantiate = !(emitEs && seenFuncSyms.Has("instantiate"))
+		for wb in RenderWasmExportsBlocks(prepFuncs, indent, canEmitInstantiate, opts, aliases, diags) {
+			blocks.Push(wb)
+		}
+	}
+
+	let sb = StringBuilder.New()
+	if opts.emitBanner {
+		sb.Append(GEN_BANNER)
+		if blocks.Len() > 0 || inAmbient {
+			sb.Append("\n")
+		}
+	}
+
+	if inAmbient {
+		sb.Append("declare module \"" + EscapeTsString(modName) + "\" {\n")
+		var bi = 0
+		for b in blocks {
+			if bi > 0 {
+				sb.Append("\n\n")
+			}
+			sb.Append(b)
+			bi += 1
+		}
+		if blocks.Len() > 0 {
+			sb.Append("\n")
+		}
+		sb.Append("}\n")
+		return sb.Build()
+	}
+
+	var bi = 0
+	for b in blocks {
+		if bi > 0 {
+			sb.Append("\n\n")
+		}
+		sb.Append(b)
+		bi += 1
+	}
+	if blocks.Len() > 0 {
+		sb.Append("\n")
+	}
+	sb.Build()
+}
+
+/// Generates a deterministic TypeScript `.d.ts` declaration document from a parsed `std.gen.Snapshot`.

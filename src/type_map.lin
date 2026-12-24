@@ -1,0 +1,557 @@
+// Recursive Lin -> TypeScript type parser and mapper.
+
+import bridge_core
+import gen_kit
+import std.strings
+
+/// Maximum recursive nesting depth accepted while mapping a Lin type to its TypeScript form.
+/// Top-level types start at depth `0`; each recursive child (generic arg, option, result arm,
+/// function parameter/return, anonymous record/tuple field) increments depth by one.
+pub const MAX_TYPE_DEPTH: I64 = 64
+
+const TYPE_DEPTH_ERROR_MARKER: String = "MAX_TYPE_DEPTH"
+
+fun TypeDepthLimitMessage(depth: I64) -> String {
+	"Lin type nesting depth " + depth.ToString() + " exceeds " + TYPE_DEPTH_ERROR_MARKER + " (" + MAX_TYPE_DEPTH.ToString() + ")"
+}
+
+@NoGC
+fun MatchingCloseIndex(s: String, openIdx: I64, openCh: U8, closeCh: U8) -> I64 {
+	var depth = 0
+	var i = openIdx
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == openCh {
+			depth += 1
+		} else if b == closeCh {
+			depth -= 1
+			if depth == 0 { return i }
+		}
+		i += 1
+	}
+	-1
+}
+
+@NoGC
+fun IsTopLevelDepth(dAngle: I64, dBrk: I64, dPar: I64, dCur: I64) -> Bool {
+	dAngle == 0 && dBrk == 0 && dPar == 0 && dCur == 0
+}
+
+// Tracks Lin delimiters `[]`, `()`, `{}` for top-level type scanning.
+@NoGC
+fun UpdateBracketDepth(b: U8, var dBrk: I64, var dPar: I64, var dCur: I64) {
+	if b == b'[' {
+		dBrk += 1
+	} else if b == b']' {
+		if dBrk > 0 {
+			dBrk -= 1
+		}
+	} else if b == b'(' {
+		dPar += 1
+	} else if b == b')' {
+		if dPar > 0 {
+			dPar -= 1
+		}
+	} else if b == b'{' {
+		dCur += 1
+	} else if b == b'}' {
+		if dCur > 0 {
+			dCur -= 1
+		}
+	}
+}
+
+// Tracks TypeScript generic angle delimiters plus `()`, `[]`, `{}` for top-level token scanning.
+@NoGC
+fun UpdateTsDepth(b: U8, var dAngle: I64, var dBrk: I64, var dPar: I64, var dCur: I64) {
+	if b == b'<' {
+		dAngle += 1
+	} else if b == b'>' {
+		if dAngle > 0 {
+			dAngle -= 1
+		}
+	} else if b == b'(' {
+		dPar += 1
+	} else if b == b')' {
+		if dPar > 0 {
+			dPar -= 1
+		}
+	} else if b == b'[' {
+		dBrk += 1
+	} else if b == b']' {
+		if dBrk > 0 {
+			dBrk -= 1
+		}
+	} else if b == b'{' {
+		dCur += 1
+	} else if b == b'}' {
+		if dCur > 0 {
+			dCur -= 1
+		}
+	}
+}
+
+@NoGC
+fun FindTopLevelBang(s: String) -> I64 {
+	var dBrk = 0
+	var dPar = 0
+	var dCur = 0
+	var i = 0
+	let n = s.Len()
+	for i < n {
+		let b = s.ByteAt(i)
+		if b == b'!' && dBrk == 0 && dPar == 0 && dCur == 0 { return i }
+		UpdateBracketDepth(b, var dBrk, var dPar, var dCur)
+		i += 1
+	}
+	-1
+}
+
+@NoGC
+fun FindTopLevelOpenBracket(s: String) -> I64 {
+	var dBrk = 0
+	var dPar = 0
+	var dCur = 0
+	var i = 0
+	let n = s.Len()
+	for i < n {
+		let b = s.ByteAt(i)
+		if b == b'[' && dPar == 0 && dCur == 0 { return i }
+		UpdateBracketDepth(b, var dBrk, var dPar, var dCur)
+		i += 1
+	}
+	-1
+}
+
+fun SplitTopLevelBySep(s: String, sep1: U8, sep2: U8) -> List[String] {
+	let out: List[String] = List[String].WithCapacity(2)
+	var dBrk = 0
+	var dPar = 0
+	var dCur = 0
+	var start = 0
+	var i = 0
+	let n = s.Len()
+	for i < n {
+		let b = s.ByteAt(i)
+		if (b == sep1 || b == sep2) && dBrk == 0 && dPar == 0 && dCur == 0 {
+			let piece = s[start..i].Trim()
+			if piece.Len() > 0 {
+				out.Push(piece)
+			}
+			start = i + 1
+		} else {
+			UpdateBracketDepth(b, var dBrk, var dPar, var dCur)
+		}
+		i += 1
+	}
+	let tail = s[start..n].Trim()
+	if tail.Len() > 0 {
+		out.Push(tail)
+	}
+	out
+}
+
+@NoGC
+fun FindFirstColon(s: String) -> I64 {
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == b':' { return i }
+		i += 1
+	}
+	-1
+}
+
+fun CleanTypeParamDecl(tp: String) -> String {
+	let c = FindFirstColon(tp)
+	if c > 0 { return tp[0..c].Trim() }
+	tp.Trim()
+}
+
+fun FormatTypeParamsAngle(tps: List[String]) -> String {
+	if tps.Len() == 0 { return "" }
+	let sb = StringBuilder.WithCapacity(16)
+	sb.Append("<")
+	var count = 0
+	for tp in tps {
+		let clean = CleanTypeParamDecl(tp)
+		if clean.Len() == 0 { continue }
+		if count > 0 {
+			sb.Append(", ")
+		}
+		sb.Append(clean)
+		count += 1
+	}
+	if count == 0 { return "" }
+	sb.Append(">")
+	sb.Build()
+}
+
+@NoGC
+fun HasTopLevelTsToken(ts: String, checkUnion: Bool) -> Bool {
+	var dAngle = 0
+	var dPar = 0
+	var dBrk = 0
+	var dCur = 0
+	var i = 0
+	let n = ts.Len()
+	for i < n {
+		let b = ts.ByteAt(i)
+		if b == b'=' && i + 1 < n && ts.ByteAt(i + 1) == b'>' && IsTopLevelDepth(dAngle, dBrk, dPar, dCur) {
+			return true
+		}
+		if checkUnion && (b == b'|' || b == b'&') && IsTopLevelDepth(dAngle, dBrk, dPar, dCur) {
+			return true
+		}
+		UpdateTsDepth(b, var dAngle, var dBrk, var dPar, var dCur)
+		i += 1
+	}
+	false
+}
+
+@NoGC
+fun NeedsTsArrayParens(ts: String) -> Bool {
+	HasTopLevelTsToken(ts, true)
+}
+
+fun WrapTsArrayElem(elemTs: String) -> String {
+	if NeedsTsArrayParens(elemTs) { return "(" + elemTs + ")" }
+	elemTs
+}
+
+@NoGC
+fun HasTopLevelArrow(ts: String) -> Bool {
+	HasTopLevelTsToken(ts, false)
+}
+
+fun AppendNullUnion(innerTs: String) -> String {
+	if innerTs == "null" || innerTs.EndsWith(" | null") { return innerTs }
+	if HasTopLevelArrow(innerTs) { return "(" + innerTs + ") | null" }
+	innerTs + " | null"
+}
+
+fun IsValidTsRecordKey(kTs: String) -> Bool {
+	if kTs == "string" || kTs == "number" || kTs == "symbol" || kTs == "PropertyKey" {
+		return true
+	}
+	if kTs == "bigint" || kTs == "boolean" || kTs == "void" || kTs == "unknown" || kTs == "null" {
+		return false
+	}
+	if kTs.StartsWith("{") || kTs.StartsWith("[") || kTs.EndsWith("[]") || kTs.Contains("| null") {
+		return false
+	}
+	true
+}
+
+fun ResolveNamedBase(raw: String, aliases: Map[String, String]) -> String {
+	let trimmed = raw.Trim()
+	if aliases.Has(trimmed) { return aliases.GetOr(trimmed, trimmed) }
+	let stripped = bridge_core.StripModulePrefix(trimmed)
+	if aliases.Has(stripped) { return aliases.GetOr(stripped, stripped) }
+	stripped
+}
+
+fun FormatResultTs(okTs: String, errTs: String) -> String {
+	let sb = StringBuilder.WithCapacity(okTs.Len() + errTs.Len() + 52)
+	sb.Append("{ ok: true; value: ")
+	sb.Append(okTs)
+	sb.Append(" } | { ok: false; error: ")
+	sb.Append(errTs)
+	sb.Append(" }")
+	sb.Build()
+}
+
+fun MapLinFuncSigToTsResult(paramsInner: String, retRaw: String, opts: Options, aliases: Map[String, String], depth: I64) -> Result[String, String] {
+	let rawParams = SplitTopLevelBySep(paramsInner, b',', b',')
+	let sb = StringBuilder.WithCapacity(paramsInner.Len() + 16)
+	sb.Append("(")
+	var i = 0
+	for rp in rawParams {
+		if i > 0 {
+			sb.Append(", ")
+		}
+		var pType = rp.Trim()
+		if pType.StartsWith("var ") {
+			pType = pType[4..pType.Len()].Trim()
+		}
+		let colonIdx = FindFirstColon(pType)
+		if colonIdx > 0 && gen_kit.IsValidTsBareIdent(pType[0..colonIdx].Trim()) {
+			let pName = SanitizeTsIdent(pType[0..colonIdx].Trim())
+			let pRest = pType[colonIdx + 1..pType.Len()].Trim()
+			let mappedType = match MapLinTypeToTsWithAliasesDepth(pRest, opts, aliases, depth) {
+				.Ok(v) => v
+				.Err(e) => return .Err(e)
+			}
+			sb.Append(pName + ": " + mappedType)
+		} else {
+			let mappedType = match MapLinTypeToTsWithAliasesDepth(pType, opts, aliases, depth) {
+				.Ok(v) => v
+				.Err(e) => return .Err(e)
+			}
+			sb.Append("arg" + i.ToString() + ": " + mappedType)
+		}
+		i += 1
+	}
+	sb.Append(") => ")
+	let mappedRet = match MapLinTypeToTsWithAliasesDepth(retRaw, opts, aliases, depth) {
+		.Ok(v) => v
+		.Err(e) => return .Err(e)
+	}
+	sb.Append(mappedRet)
+	.Ok(sb.Build())
+}
+
+fun MapAnonRecFieldsToTsResult(inner: String, sep1: U8, sep2: U8, opts: Options, aliases: Map[String, String], depth: I64) -> Result[String, String] {
+	let items = SplitTopLevelBySep(inner, sep1, sep2)
+	if items.Len() == 0 { return .Ok("Record<string, never>") }
+	let sb = StringBuilder.New()
+	sb.Append("{ ")
+	var count = 0
+	for item in items {
+		let c = FindFirstColon(item)
+		if c <= 0 { continue }
+		if count > 0 {
+			sb.Append("; ")
+		}
+		let fName = item[0..c].Trim()
+		let fType = item[c + 1..item.Len()].Trim()
+		let mappedType = match MapLinTypeToTsWithAliasesDepth(fType, opts, aliases, depth) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		let prop = if gen_kit.IsValidTsBareIdent(fName) { fName } else { "\"" + EscapeTsString(fName) + "\"" }
+		sb.Append(prop + ": " + mappedType)
+		count += 1
+	}
+	if count == 0 { return .Ok("Record<string, never>") }
+	sb.Append(" }")
+	.Ok(sb.Build())
+}
+
+fun MapAnonPosTupleToTsResult(inner: String, opts: Options, aliases: Map[String, String], depth: I64) -> Result[String, String] {
+	let items = SplitTopLevelBySep(inner, b',', b',')
+	if items.Len() == 0 { return .Ok("void") }
+	let sb = StringBuilder.New()
+	sb.Append("[")
+	var i = 0
+	for item in items {
+		if i > 0 {
+			sb.Append(", ")
+		}
+		let mappedType = match MapLinTypeToTsWithAliasesDepth(item, opts, aliases, depth) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		sb.Append(mappedType)
+		i += 1
+	}
+	sb.Append("]")
+	.Ok(sb.Build())
+}
+
+fun MapLinTypeToTsWithAliasesDepth(linType: String, opts: Options, aliases: Map[String, String], depth: I64) -> Result[String, String] {
+	if depth > MAX_TYPE_DEPTH { return .Err(TypeDepthLimitMessage(depth)) }
+	var s = linType.Trim()
+	if s.Len() == 0 { return .Ok("void") }
+
+	// Unwrap outer balanced parentheses `(?I32)` (but not `(A, B) -> C` or `(A) ! (B)`).
+	for s.Len() >= 2 && s.ByteAt(0) == b'(' && MatchingCloseIndex(s, 0, b'(', b')') == s.Len() - 1 {
+		s = s[1..s.Len() - 1].Trim()
+	}
+	if s.Len() == 0 { return .Ok("void") }
+
+	// Compiler function type form: `Func(A,B)->R`
+	if s.StartsWith("Func(") {
+		let closePar = MatchingCloseIndex(s, 4, b'(', b')')
+		if closePar > 0 && closePar + 1 < s.Len() {
+			let after = s[closePar + 1..s.Len()].Trim()
+			if after.StartsWith("->") {
+				return MapLinFuncSigToTsResult(s[5..closePar], after[2..after.Len()], opts, aliases, depth + 1)
+			}
+		}
+	}
+
+	// Source function type form: `(A, B) -> R`
+	if s.ByteAt(0) == b'(' {
+		let closePar = MatchingCloseIndex(s, 0, b'(', b')')
+		if closePar >= 0 && closePar + 1 < s.Len() {
+			let after = s[closePar + 1..s.Len()].Trim()
+			if after.StartsWith("->") {
+				return MapLinFuncSigToTsResult(s[1..closePar], after[2..after.Len()], opts, aliases, depth + 1)
+			}
+		}
+	}
+
+	// Binary Result sugar: `T ! E`
+	let bangIdx = FindTopLevelBang(s)
+	if bangIdx > 0 {
+		let okRaw = s[0..bangIdx].Trim()
+		let errRaw = s[bangIdx + 1..s.Len()].Trim()
+		let okTs = match MapLinTypeToTsWithAliasesDepth(okRaw, opts, aliases, depth + 1) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		let errTs = match MapLinTypeToTsWithAliasesDepth(errRaw, opts, aliases, depth + 1) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		return .Ok(FormatResultTs(okTs, errTs))
+	}
+
+	// Prefix modifiers: `var T`, `?T`, `*T`, `^T`, `dyn Trait`
+	if s.StartsWith("var ") {
+		return MapLinTypeToTsWithAliasesDepth(s[4..s.Len()], opts, aliases, depth + 1)
+	}
+	if s.ByteAt(0) == b'?' {
+		let inner = match MapLinTypeToTsWithAliasesDepth(s[1..s.Len()], opts, aliases, depth + 1) {
+			.Ok(v) => v
+			.Err(e) => return .Err(e)
+		}
+		return .Ok(AppendNullUnion(inner))
+	}
+	if s.ByteAt(0) == b'*' || s.ByteAt(0) == b'^' { return .Ok("number") }
+	if s.StartsWith("dyn ") { return .Ok("unknown") }
+
+	// Anonymous positional tuples and structural records
+	if s.StartsWith("AnonPos(") && s.ByteAt(s.Len() - 1) == b')' && MatchingCloseIndex(s, 7, b'(', b')') == s.Len() - 1 {
+		return MapAnonPosTupleToTsResult(s[8..s.Len() - 1], opts, aliases, depth + 1)
+	}
+	if s.StartsWith("AnonRec(") && s.ByteAt(s.Len() - 1) == b')' && MatchingCloseIndex(s, 7, b'(', b')') == s.Len() - 1 {
+		return MapAnonRecFieldsToTsResult(s[8..s.Len() - 1], b',', b',', opts, aliases, depth + 1)
+	}
+	if s.StartsWith("struct") {
+		let rest = s[6..s.Len()].Trim()
+		if rest.Len() >= 2 && rest.ByteAt(0) == b'(' && MatchingCloseIndex(rest, 0, b'(', b')') == rest.Len() - 1 {
+			return MapAnonPosTupleToTsResult(rest[1..rest.Len() - 1], opts, aliases, depth + 1)
+		}
+		if rest.Len() >= 2 && rest.ByteAt(0) == b'{' && MatchingCloseIndex(rest, 0, b'{', b'}') == rest.Len() - 1 {
+			return MapAnonRecFieldsToTsResult(rest[1..rest.Len() - 1], b';', b'\n', opts, aliases, depth + 1)
+		}
+	}
+
+	// Generic bracketed types: `Option[T]`, `Result[T, E]`, `List[T]`, `Slice[T]`, `Array[T, N]`, `Map[K, V]`, `Set[T]`, `Page[T]`
+	let openBrk = FindTopLevelOpenBracket(s)
+	if openBrk > 0 && s.ByteAt(s.Len() - 1) == b']' && MatchingCloseIndex(s, openBrk, b'[', b']') == s.Len() - 1 {
+		let rawBase = s[0..openBrk].Trim()
+		let shortBase = bridge_core.StripModulePrefix(rawBase)
+		let argsRaw = SplitTopLevelBySep(s[openBrk + 1..s.Len() - 1], b',', b',')
+		match shortBase {
+			"Option" => {
+				if argsRaw.Len() >= 1 {
+					let inner = match MapLinTypeToTsWithAliasesDepth(argsRaw[0], opts, aliases, depth + 1) {
+						.Ok(v) => v
+						.Err(e) => return .Err(e)
+					}
+					return .Ok(AppendNullUnion(inner))
+				}
+				return .Ok("null")
+			}
+			"Result" => {
+				var okTs = "unknown"
+				if argsRaw.Len() >= 1 {
+					okTs = match MapLinTypeToTsWithAliasesDepth(argsRaw[0], opts, aliases, depth + 1) {
+						.Ok(v) => v
+						.Err(e) => return .Err(e)
+					}
+				}
+				var errTs = "unknown"
+				if argsRaw.Len() >= 2 {
+					errTs = match MapLinTypeToTsWithAliasesDepth(argsRaw[1], opts, aliases, depth + 1) {
+						.Ok(v) => v
+						.Err(e) => return .Err(e)
+					}
+				}
+				return .Ok(FormatResultTs(okTs, errTs))
+			}
+			"List" | "Slice" | "Array" | "Set" => {
+				var elemTs = "unknown"
+				if argsRaw.Len() >= 1 {
+					elemTs = match MapLinTypeToTsWithAliasesDepth(argsRaw[0], opts, aliases, depth + 1) {
+						.Ok(v) => v
+						.Err(e) => return .Err(e)
+					}
+				}
+				return .Ok(WrapTsArrayElem(elemTs) + "[]")
+			}
+			"Map" => {
+				var kTs = "string"
+				if argsRaw.Len() >= 1 {
+					kTs = match MapLinTypeToTsWithAliasesDepth(argsRaw[0], opts, aliases, depth + 1) {
+						.Ok(v) => v
+						.Err(e) => return .Err(e)
+					}
+				}
+				var vTs = "unknown"
+				if argsRaw.Len() >= 2 {
+					vTs = match MapLinTypeToTsWithAliasesDepth(argsRaw[1], opts, aliases, depth + 1) {
+						.Ok(v) => v
+						.Err(e) => return .Err(e)
+					}
+				}
+				if IsValidTsRecordKey(kTs) { return .Ok("Record<" + kTs + ", " + vTs + ">") }
+				return .Ok("Map<" + kTs + ", " + vTs + ">")
+			}
+			"CFunc" | "AtomicPtr" => {
+				return .Ok("number")
+			}
+			_ => {
+				let tsBase = ResolveNamedBase(rawBase, aliases)
+				let mappedArgs: List[String] = []
+				for arg in argsRaw {
+					let trimmedArg = arg.Trim()
+					if !IsAllDigits(trimmedArg) && !trimmedArg.StartsWith("@c:") {
+						let mappedArg = match MapLinTypeToTsWithAliasesDepth(trimmedArg, opts, aliases, depth + 1) {
+							.Ok(v) => v
+							.Err(e) => return .Err(e)
+						}
+						mappedArgs.Push(mappedArg)
+					}
+				}
+				if mappedArgs.Len() == 0 { return .Ok(tsBase) }
+				let sb = StringBuilder.WithCapacity(tsBase.Len() + 16)
+				sb.Append(tsBase)
+				sb.Append("<")
+				var i = 0
+				for ma in mappedArgs {
+					if i > 0 {
+						sb.Append(", ")
+					}
+					sb.Append(ma)
+					i += 1
+				}
+				sb.Append(">")
+				return .Ok(sb.Build())
+			}
+		}
+	}
+
+	// Custom type aliases or snapshot struct/enum renames take priority before fallback stripping.
+	if aliases.Has(s) { return .Ok(aliases.GetOr(s, s)) }
+
+	let short = bridge_core.StripModulePrefix(s)
+	match short {
+		"Unit" | "Void" => .Ok("void")
+		"Never" => .Ok("never")
+		"Bool" => .Ok("boolean")
+		"I8" | "I16" | "I32" | "U8" | "U16" | "U32" | "F32" | "F64" | "ISize" | "USize" => .Ok("number")
+		"I64" | "U64" => .Ok(if opts.i64AsBigInt { "bigint" } else { "number" })
+		"String" | "Char" => .Ok("string")
+		"Any" => .Ok("unknown")
+		_ => .Ok(ResolveNamedBase(s, aliases))
+	}
+}
+
+/// Translates a Lin type signature into TypeScript, returning `.Err` if its nesting exceeds `MAX_TYPE_DEPTH`.
+pub fun TryMapLinTypeToTs(linType: String, opts: Options) -> Result[String, String] {
+	let empty: Map[String, String] = [:]
+	MapLinTypeToTsWithAliasesDepth(linType, opts, empty, 0)
+}
+
+/// Translates a Lin type signature (e.g. `?List[Map[String, I32]]`, `I64`, `*U8`, `T ! E`, `Page[User]`)
+/// into its corresponding TypeScript `.d.ts` type expression under `opts`.
+/// Returns `"unknown"` if nesting exceeds `MAX_TYPE_DEPTH`; use `TryMapLinTypeToTs` to get the error.
+pub fun MapLinTypeToTs(linType: String, opts: Options) -> String {
+	match TryMapLinTypeToTs(linType, opts) {
+		.Ok(ts) => ts
+		.Err(_) => "unknown"
+	}
+}
