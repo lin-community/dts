@@ -80,44 +80,52 @@ fun MapTypeWithDiagnostics(
 	out
 }
 
-fun RenderEnumDecl(
+fun AppendEnumDecl(
+	sb: StringBuilder,
 	pe: PreparedEnum,
 	indent: String,
 	opts: Options,
 	aliases: Map[String, String],
 	diags: List[gen.Diagnostic],
-) -> String {
-	let sb = StringBuilder.New()
+) {
 	AppendJsDoc(sb, indent, pe.doc, pe.hasDeprecated, pe.deprecatedMsg)
 	let tpStr = FormatTypeParamsAngle(pe.info.typeParams)
+	sb.Append(indent)
+	sb.Append("export type ")
+	sb.Append(pe.tsName)
+	sb.Append(tpStr)
+	sb.Append(" = ")
 	if pe.overrideTsType.Len() > 0 {
-		sb.Append(indent + "export type " + pe.tsName + tpStr + " = " + pe.overrideTsType + ";")
-		return sb.Build()
+		sb.Append(pe.overrideTsType)
+		sb.AppendByte(b';')
+		return
 	}
 	if pe.info.variants.Len() == 0 {
-		sb.Append(indent + "export type " + pe.tsName + tpStr + " = never;")
-		return sb.Build()
+		sb.Append("never;")
+		return
 	}
 
 	var hasPayloads = false
 	for vr in pe.info.variants {
 		if vr.payloadTypes.Len() > 0 {
 			hasPayloads = true
+			break
 		}
 	}
 
-	sb.Append(indent + "export type " + pe.tsName + tpStr + " = ")
 	if !hasPayloads {
 		var i = 0
 		for vr in pe.info.variants {
 			if i > 0 {
 				sb.Append(" | ")
 			}
-			sb.Append("\"" + EscapeTsString(vr.name) + "\"")
+			sb.AppendByte(b'"')
+			sb.Append(EscapeTsString(vr.name))
+			sb.AppendByte(b'"')
 			i += 1
 		}
-		sb.Append(";")
-		return sb.Build()
+		sb.AppendByte(b';')
+		return
 	}
 
 	var vi = 0
@@ -127,9 +135,13 @@ fun RenderEnumDecl(
 		}
 		let tagEsc = EscapeTsString(vr.name)
 		if vr.payloadTypes.Len() == 0 {
-			sb.Append("{ readonly tag: \"" + tagEsc + "\" }")
+			sb.Append("{ readonly tag: \"")
+			sb.Append(tagEsc)
+			sb.Append("\" }")
 		} else {
-			sb.Append("{ readonly tag: \"" + tagEsc + "\"; readonly value: [")
+			sb.Append("{ readonly tag: \"")
+			sb.Append(tagEsc)
+			sb.Append("\"; readonly value: [")
 			var pi = 0
 			for pt in vr.payloadTypes {
 				if pi > 0 {
@@ -142,32 +154,51 @@ fun RenderEnumDecl(
 		}
 		vi += 1
 	}
-	sb.Append(";")
-	sb.Build()
+	sb.AppendByte(b';')
 }
 
-fun RenderStructDecl(
+fun AppendStructDecl(
+	sb: StringBuilder,
 	ps: PreparedStruct,
 	indent: String,
 	opts: Options,
 	aliases: Map[String, String],
 	diags: List[gen.Diagnostic],
-) -> String {
-	let sb = StringBuilder.New()
+) {
 	AppendJsDoc(sb, indent, ps.doc, ps.hasDeprecated, ps.deprecatedMsg)
 	let tpStr = FormatTypeParamsAngle(ps.info.typeParams)
 	if ps.overrideTsType.Len() > 0 {
-		sb.Append(indent + "export type " + ps.tsName + tpStr + " = " + ps.overrideTsType + ";")
-		return sb.Build()
+		sb.Append(indent)
+		sb.Append("export type ")
+		sb.Append(ps.tsName)
+		sb.Append(tpStr)
+		sb.Append(" = ")
+		sb.Append(ps.overrideTsType)
+		sb.AppendByte(b';')
+		return
 	}
 
-	let fieldLines: List[String] = []
+	var emitted = 0
+	let fieldIndent = if indent.Len() == 0 {
+		TS_INDENT
+	} else {
+		indent + TS_INDENT
+	}
 	for fld in ps.info.fields {
 		if bridge_core.AttrsHas(fld.attrs, "TsSkip") {
 			continue
 		}
 		if opts.onlyPubFields && fld.vis != .Pub {
 			continue
+		}
+		if emitted == 0 {
+			sb.Append(indent)
+			sb.Append("export interface ")
+			sb.Append(ps.tsName)
+			sb.Append(tpStr)
+			sb.Append(" {\n")
+		} else {
+			sb.AppendByte(b'\n')
 		}
 
 		let fOverride = ExtractDirectTsTypeOverride(fld.attrs)
@@ -183,59 +214,57 @@ fun RenderStructDecl(
 				ps.line,
 			)
 		}
-		let ro = if fld.isLet || opts.readonlyFields {
-			"readonly "
-		} else {
-			""
-		}
-		let propName = if gen_kit.IsValidTsBareIdent(fld.name) {
-			fld.name
-		} else {
-			"\"" + EscapeTsString(fld.name) + "\""
-		}
 		let fDep = ExtractDeprecatedInfo(fld.attrs)
-		let fsb = StringBuilder.New()
-		AppendJsDoc(fsb, indent + TS_INDENT, "", fDep.has, fDep.msg)
-		fsb.Append(indent + TS_INDENT + ro + propName + ": " + fTsType + ";")
-		fieldLines.Push(fsb.Build())
-	}
-
-	if fieldLines.Len() == 0 {
-		sb.Append(indent + "export interface " + ps.tsName + tpStr + " {}")
-		return sb.Build()
-	}
-
-	sb.Append(indent + "export interface " + ps.tsName + tpStr + " {\n")
-	var fi = 0
-	for ln in fieldLines {
-		if fi > 0 {
-			sb.Append("\n")
+		AppendJsDoc(sb, fieldIndent, "", fDep.has, fDep.msg)
+		sb.Append(fieldIndent)
+		if fld.isLet || opts.readonlyFields {
+			sb.Append("readonly ")
 		}
-		sb.Append(ln)
-		fi += 1
+		if gen_kit.IsValidTsBareIdent(fld.name) {
+			sb.Append(fld.name)
+		} else {
+			sb.AppendByte(b'"')
+			sb.Append(EscapeTsString(fld.name))
+			sb.AppendByte(b'"')
+		}
+		sb.Append(": ")
+		sb.Append(fTsType)
+		sb.AppendByte(b';')
+		emitted += 1
 	}
-	sb.Append("\n" + indent + "}")
-	sb.Build()
+
+	if emitted == 0 {
+		sb.Append(indent)
+		sb.Append("export interface ")
+		sb.Append(ps.tsName)
+		sb.Append(tpStr)
+		sb.Append(" {}")
+		return
+	}
+	sb.AppendByte(b'\n')
+	sb.Append(indent)
+	sb.AppendByte(b'}')
 }
 
-fun FormatFuncSignatureTail(
+fun AppendFuncSignatureTail(
+	sb: StringBuilder,
 	fn: gen.FuncInfo,
 	opts: Options,
 	aliases: Map[String, String],
 	diags: List[gen.Diagnostic],
-) -> String {
-	let sb = StringBuilder.New()
+) {
 	sb.Append(FormatTypeParamsAngle(fn.typeParams))
-	sb.Append("(")
+	sb.AppendByte(b'(')
 	let usedNames: Set[String] = []
 	var idx = 0
 	for p in fn.params {
 		if idx > 0 {
 			sb.Append(", ")
 		}
+		let trimmedName = p.name.Trim()
 		let baseIdent = if p.isSelf {
 			"self"
-		} else if p.name.Trim().Len() > 0 {
+		} else if trimmedName.Len() > 0 {
 			SanitizeTsIdent(p.name)
 		} else {
 			"arg" + idx.ToString()
@@ -250,7 +279,7 @@ fun FormatFuncSignatureTail(
 		}
 		usedNames.Add(finalIdent)
 
-		let paramOverride = FindParamTsTypeOverride(fn.attrs, p.name.Trim())
+		let paramOverride = FindParamTsTypeOverride(fn.attrs, trimmedName)
 		var paramTs = if paramOverride.Len() > 0 {
 			paramOverride
 		} else {
@@ -268,10 +297,11 @@ fun FormatFuncSignatureTail(
 			if paramOverride.Len() == 0 && !paramTs.EndsWith("[]") {
 				paramTs = WrapTsArrayElem(paramTs) + "[]"
 			}
-			sb.Append("..." + finalIdent + ": " + paramTs)
-		} else {
-			sb.Append(finalIdent + ": " + paramTs)
+			sb.Append("...")
 		}
+		sb.Append(finalIdent)
+		sb.Append(": ")
+		sb.Append(paramTs)
 		idx += 1
 	}
 	sb.Append("): ")
@@ -289,94 +319,133 @@ fun FormatFuncSignatureTail(
 		)
 	}
 	sb.Append(retTs)
-	sb.Build()
 }
 
-fun RenderEsFunctionDecl(
+fun AppendEsFunctionDecl(
+	sb: StringBuilder,
 	pf: PreparedFunc,
 	indent: String,
 	inAmbientModule: Bool,
 	opts: Options,
 	aliases: Map[String, String],
 	diags: List[gen.Diagnostic],
-) -> String {
-	let sb = StringBuilder.New()
+) {
 	AppendJsDoc(sb, indent, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
-	let sigTail = FormatFuncSignatureTail(pf.info, opts, aliases, diags)
 	if gen_kit.IsValidTsBareIdent(pf.tsName) && !IsReservedTsKeyword(pf.tsName) {
-		sb.Append(indent + "export function " + pf.tsName + sigTail + ";")
-		return sb.Build()
+		sb.Append(indent)
+		sb.Append("export function ")
+		sb.Append(pf.tsName)
+		AppendFuncSignatureTail(sb, pf.info, opts, aliases, diags)
+		sb.AppendByte(b';')
+		return
 	}
 	let localName = "_dts_" + SanitizeTsIdent(pf.tsName)
-	let declPrefix = if inAmbientModule {
-		"function "
+	sb.Append(indent)
+	if inAmbientModule {
+		sb.Append("function ")
 	} else {
-		"declare function "
+		sb.Append("declare function ")
 	}
-	let exportAlias = if gen_kit.IsValidTsBareIdent(pf.tsName) {
-		pf.tsName
+	sb.Append(localName)
+	AppendFuncSignatureTail(sb, pf.info, opts, aliases, diags)
+	sb.Append(";\n")
+	sb.Append(indent)
+	sb.Append("export { ")
+	sb.Append(localName)
+	sb.Append(" as ")
+	if gen_kit.IsValidTsBareIdent(pf.tsName) {
+		sb.Append(pf.tsName)
 	} else {
-		"\"" + EscapeTsString(pf.tsName) + "\""
+		sb.AppendByte(b'"')
+		sb.Append(EscapeTsString(pf.tsName))
+		sb.AppendByte(b'"')
 	}
-	sb.Append(indent + declPrefix + localName + sigTail + ";\n")
-	sb.Append(indent + "export { " + localName + " as " + exportAlias + " };")
-	sb.Build()
+	sb.Append(" };")
 }
 
-fun RenderWasmExportsBlocks(
+fun AppendWasmExportsBlocks(
+	sb: StringBuilder,
+	var blockCount: I64,
 	funcs: List[PreparedFunc],
 	indent: String,
 	emitInstantiateFn: Bool,
 	opts: Options,
 	aliases: Map[String, String],
 	diags: List[gen.Diagnostic],
-) -> List[String] {
-	let blocks: List[String] = []
+) {
 	let wasmIface = if opts.wasmInterfaceName.Trim().Len() > 0 {
 		opts.wasmInterfaceName.Trim()
 	} else {
 		DEFAULT_WASM_IFACE
 	}
-
-	let wsb = StringBuilder.New()
-	wsb.Append(indent + "export interface " + wasmIface + " {\n")
-	wsb.Append(indent + TS_INDENT + "memory: WebAssembly.Memory;")
-	for pf in funcs {
-		wsb.Append("\n")
-		AppendJsDoc(wsb, indent + TS_INDENT, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
-		let memberName = if gen_kit.IsValidTsBareIdent(pf.tsName) {
-			pf.tsName
-		} else {
-			"\"" + EscapeTsString(pf.tsName) + "\""
-		}
-		wsb.Append(indent + TS_INDENT + memberName + FormatFuncSignatureTail(pf.info, opts, aliases, diags) + ";")
+	let memberIndent = if indent.Len() == 0 {
+		TS_INDENT
+	} else {
+		indent + TS_INDENT
 	}
-	wsb.Append("\n" + indent + "}")
-	blocks.Push(wsb.Build())
 
-	let isb = StringBuilder.New()
-	isb.Append(indent + "export interface WasmInstance {\n")
-	isb.Append(indent + "  readonly exports: " + wasmIface + ";\n")
-	isb.Append(indent + "}")
-	blocks.Push(isb.Build())
+	if blockCount > 0 {
+		sb.Append("\n\n")
+	}
+	sb.Append(indent)
+	sb.Append("export interface ")
+	sb.Append(wasmIface)
+	sb.Append(" {\n")
+	sb.Append(memberIndent)
+	sb.Append("memory: WebAssembly.Memory;")
+	for pf in funcs {
+		sb.AppendByte(b'\n')
+		AppendJsDoc(sb, memberIndent, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
+		sb.Append(memberIndent)
+		if gen_kit.IsValidTsBareIdent(pf.tsName) {
+			sb.Append(pf.tsName)
+		} else {
+			sb.AppendByte(b'"')
+			sb.Append(EscapeTsString(pf.tsName))
+			sb.AppendByte(b'"')
+		}
+		AppendFuncSignatureTail(sb, pf.info, opts, aliases, diags)
+		sb.AppendByte(b';')
+	}
+	sb.AppendByte(b'\n')
+	sb.Append(indent)
+	sb.AppendByte(b'}')
+	blockCount += 1
 
-	let ssb = StringBuilder.New()
-	ssb.Append(indent + "export interface WasmInstantiatedSource {\n")
-	ssb.Append(indent + "  readonly instance: WasmInstance;\n")
-	ssb.Append(indent + "  readonly module: WebAssembly.Module;\n")
-	ssb.Append(indent + "}")
-	blocks.Push(ssb.Build())
+	sb.Append("\n\n")
+	sb.Append(indent)
+	sb.Append("export interface WasmInstance {\n")
+	sb.Append(indent)
+	sb.Append("  readonly exports: ")
+	sb.Append(wasmIface)
+	sb.Append(";\n")
+	sb.Append(indent)
+	sb.AppendByte(b'}')
+	blockCount += 1
+
+	sb.Append("\n\n")
+	sb.Append(indent)
+	sb.Append("export interface WasmInstantiatedSource {\n")
+	sb.Append(indent)
+	sb.Append("  readonly instance: WasmInstance;\n")
+	sb.Append(indent)
+	sb.Append("  readonly module: WebAssembly.Module;\n")
+	sb.Append(indent)
+	sb.AppendByte(b'}')
+	blockCount += 1
 
 	if emitInstantiateFn {
-		let fsb = StringBuilder.New()
-		fsb.Append(indent + "export function instantiate(\n")
-		fsb.Append(indent + "  source: ArrayBuffer | ArrayBufferView | WebAssembly.Module,\n")
-		fsb.Append(indent + "  imports?: WebAssembly.Imports\n")
-		fsb.Append(indent + "): Promise<WasmInstantiatedSource>;")
-		blocks.Push(fsb.Build())
+		sb.Append("\n\n")
+		sb.Append(indent)
+		sb.Append("export function instantiate(\n")
+		sb.Append(indent)
+		sb.Append("  source: ArrayBuffer | ArrayBufferView | WebAssembly.Module,\n")
+		sb.Append(indent)
+		sb.Append("  imports?: WebAssembly.Imports\n")
+		sb.Append(indent)
+		sb.Append("): Promise<WasmInstantiatedSource>;")
+		blockCount += 1
 	}
-
-	blocks
 }
 
 fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.Diagnostic]) -> String {
@@ -531,14 +600,6 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.Diagnost
 	let inAmbient = modName.Len() > 0
 	let indent = if inAmbient { TS_INDENT } else { "" }
 
-	let blocks: List[String] = []
-	for pe in prepEnums {
-		blocks.Push(RenderEnumDecl(pe, indent, opts, aliases, diags))
-	}
-	for ps in prepStructs {
-		blocks.Push(RenderStructDecl(ps, indent, opts, aliases, diags))
-	}
-
 	let emitEs = match opts.mode {
 		.EsModule | .Both => true
 		.WasmExports => false
@@ -549,54 +610,55 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.Diagnost
 		.EsModule => false
 	}
 
-	if emitEs {
-		for pf in prepFuncs {
-			blocks.Push(RenderEsFunctionDecl(pf, indent, inAmbient, opts, aliases, diags))
-		}
-	}
-
-	if emitWasm {
-		let canEmitInstantiate = !(emitEs && seenFuncSyms.Has("instantiate"))
-		for wb in RenderWasmExportsBlocks(prepFuncs, indent, canEmitInstantiate, opts, aliases, diags) {
-			blocks.Push(wb)
-		}
-	}
-
-	let sb = StringBuilder.New()
+	let hasBlocks = prepEnums.Len() > 0 || prepStructs.Len() > 0 || (emitEs && prepFuncs.Len() > 0) || emitWasm
+	let estCap = 256 + (prepEnums.Len() + prepStructs.Len() + prepFuncs.Len()) * 160 + (if emitWasm { 512 } else { 0 })
+	let sb = StringBuilder.WithCapacity(estCap)
 	if opts.emitBanner {
 		sb.Append(GEN_BANNER)
-		if blocks.Len() > 0 || inAmbient {
-			sb.Append("\n")
+		if hasBlocks || inAmbient {
+			sb.AppendByte(b'\n')
 		}
 	}
-
 	if inAmbient {
-		sb.Append("declare module \"" + EscapeTsString(modName) + "\" {\n")
-		var bi = 0
-		for b in blocks {
-			if bi > 0 {
-				sb.Append("\n\n")
-			}
-			sb.Append(b)
-			bi += 1
-		}
-		if blocks.Len() > 0 {
-			sb.Append("\n")
-		}
-		sb.Append("}\n")
-		return sb.Build()
+		sb.Append("declare module \"")
+		sb.Append(EscapeTsString(modName))
+		sb.Append("\" {\n")
 	}
 
-	var bi = 0
-	for b in blocks {
-		if bi > 0 {
+	var blockCount: I64 = 0
+	for pe in prepEnums {
+		if blockCount > 0 {
 			sb.Append("\n\n")
 		}
-		sb.Append(b)
-		bi += 1
+		AppendEnumDecl(sb, pe, indent, opts, aliases, diags)
+		blockCount += 1
 	}
-	if blocks.Len() > 0 {
-		sb.Append("\n")
+	for ps in prepStructs {
+		if blockCount > 0 {
+			sb.Append("\n\n")
+		}
+		AppendStructDecl(sb, ps, indent, opts, aliases, diags)
+		blockCount += 1
+	}
+	if emitEs {
+		for pf in prepFuncs {
+			if blockCount > 0 {
+				sb.Append("\n\n")
+			}
+			AppendEsFunctionDecl(sb, pf, indent, inAmbient, opts, aliases, diags)
+			blockCount += 1
+		}
+	}
+	if emitWasm {
+		let canEmitInstantiate = !(emitEs && seenFuncSyms.Has("instantiate"))
+		AppendWasmExportsBlocks(sb, var blockCount, prepFuncs, indent, canEmitInstantiate, opts, aliases, diags)
+	}
+
+	if blockCount > 0 {
+		sb.AppendByte(b'\n')
+	}
+	if inAmbient {
+		sb.Append("}\n")
 	}
 	sb.Build()
 }

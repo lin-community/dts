@@ -405,6 +405,32 @@ fun MapAnonPosTupleToTsResult(
 	.Ok(sb.Build())
 }
 
+fun MapPrimitiveFast(s: String, opts: Options) -> ?String {
+	match s {
+		"Unit" | "Void" => .Some("void")
+		"Never" => .Some("never")
+		"Bool" => .Some("boolean")
+		"I8" | "I16" | "I32" | "U8" | "U16" | "U32" | "F32" | "F64" | "ISize" | "USize" => .Some("number")
+		"I64" | "U64" => .Some(if opts.i64AsBigInt { "bigint" } else { "number" })
+		"String" | "Char" => .Some("string")
+		"Any" => .Some("unknown")
+		_ => .None
+	}
+}
+
+fun TrimFast(s: String) -> String {
+	let n = s.Len()
+	if n == 0 {
+		return s
+	}
+	let b0 = s.ByteAt(0)
+	let b1 = s.ByteAt(n - 1)
+	if b0 > b' ' && b1 > b' ' {
+		return s
+	}
+	s.Trim()
+}
+
 fun MapLinTypeToTsWithAliasesDepth(
 	linType: String,
 	opts: Options,
@@ -414,14 +440,21 @@ fun MapLinTypeToTsWithAliasesDepth(
 	if depth > MAX_TYPE_DEPTH {
 		return .Err(TypeDepthLimitMessage(depth))
 	}
-	var s = linType.Trim()
+	var s = TrimFast(linType)
 	if s.Len() == 0 {
 		return .Ok("void")
 	}
 
+	// Fast path for bare primitives (avoids double bracket/bang scans on every leaf type).
+	if aliases.Len() == 0 {
+		if let .Some(prim) = MapPrimitiveFast(s, opts) {
+			return .Ok(prim)
+		}
+	}
+
 	// Unwrap outer balanced parentheses `(?I32)` (but not `(A, B) -> C` or `(A) ! (B)`).
 	for s.Len() >= 2 && s.ByteAt(0) == b'(' && MatchingCloseIndex(s, 0, b'(', b')') == s.Len() - 1 {
-		s = s[1..s.Len() - 1].Trim()
+		s = TrimFast(s[1..s.Len() - 1])
 	}
 	if s.Len() == 0 {
 		return .Ok("void")
@@ -561,10 +594,17 @@ fun MapLinTypeToTsWithAliasesDepth(
 						.Err(e) => return .Err(e)
 					}
 				}
+				let sb = StringBuilder.WithCapacity(kTs.Len() + vTs.Len() + 10)
 				if IsValidTsRecordKey(kTs) {
-					return .Ok("Record<" + kTs + ", " + vTs + ">")
+					sb.Append("Record<")
+				} else {
+					sb.Append("Map<")
 				}
-				return .Ok("Map<" + kTs + ", " + vTs + ">")
+				sb.Append(kTs)
+				sb.Append(", ")
+				sb.Append(vTs)
+				sb.AppendByte(b'>')
+				return .Ok(sb.Build())
 			}
 			"CFunc" | "AtomicPtr" => {
 				return .Ok("number")
@@ -603,21 +643,15 @@ fun MapLinTypeToTsWithAliasesDepth(
 	}
 
 	// Custom type aliases or snapshot struct/enum renames take priority before fallback stripping.
-	if aliases.Has(s) {
+	if aliases.Len() > 0 && aliases.Has(s) {
 		return .Ok(aliases.GetOr(s, s))
 	}
 
 	let short = bridge_core.StripModulePrefix(s)
-	match short {
-		"Unit" | "Void" => .Ok("void")
-		"Never" => .Ok("never")
-		"Bool" => .Ok("boolean")
-		"I8" | "I16" | "I32" | "U8" | "U16" | "U32" | "F32" | "F64" | "ISize" | "USize" => .Ok("number")
-		"I64" | "U64" => .Ok(if opts.i64AsBigInt { "bigint" } else { "number" })
-		"String" | "Char" => .Ok("string")
-		"Any" => .Ok("unknown")
-		_ => .Ok(ResolveNamedBase(s, aliases))
+	if let .Some(prim) = MapPrimitiveFast(short, opts) {
+		return .Ok(prim)
 	}
+	.Ok(ResolveNamedBase(s, aliases))
 }
 
 /// Translates a Lin type signature into TypeScript, returning `.Err` if its nesting exceeds `MAX_TYPE_DEPTH`.
