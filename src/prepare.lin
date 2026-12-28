@@ -40,7 +40,15 @@ fun SortPreparedEnums(var items: List[PreparedEnum]) {
 	for i < items.Len() {
 		let cur = items[i]
 		var j = i - 1
-		for j >= 0 && bridge_core.CompareNameFileLine(items[j].tsName, items[j].file, items[j].line, cur.tsName, cur.file, cur.line) > 0 {
+		for j >= 0 &&
+				bridge_core.CompareNameFileLine(
+				items[j].tsName,
+				items[j].file,
+				items[j].line,
+				cur.tsName,
+				cur.file,
+				cur.line,
+			) > 0 {
 			items[j + 1] = items[j]
 			j -= 1
 		}
@@ -54,7 +62,15 @@ fun SortPreparedStructs(var items: List[PreparedStruct]) {
 	for i < items.Len() {
 		let cur = items[i]
 		var j = i - 1
-		for j >= 0 && bridge_core.CompareNameFileLine(items[j].tsName, items[j].file, items[j].line, cur.tsName, cur.file, cur.line) > 0 {
+		for j >= 0 &&
+				bridge_core.CompareNameFileLine(
+				items[j].tsName,
+				items[j].file,
+				items[j].line,
+				cur.tsName,
+				cur.file,
+				cur.line,
+			) > 0 {
 			items[j + 1] = items[j]
 			j -= 1
 		}
@@ -68,7 +84,15 @@ fun SortPreparedFuncs(var items: List[PreparedFunc]) {
 	for i < items.Len() {
 		let cur = items[i]
 		var j = i - 1
-		for j >= 0 && bridge_core.CompareNameFileLine(items[j].tsName, items[j].file, items[j].line, cur.tsName, cur.file, cur.line) > 0 {
+		for j >= 0 &&
+				bridge_core.CompareNameFileLine(
+				items[j].tsName,
+				items[j].file,
+				items[j].line,
+				cur.tsName,
+				cur.file,
+				cur.line,
+			) > 0 {
 			items[j + 1] = items[j]
 			j -= 1
 		}
@@ -100,14 +124,18 @@ fun ExtractDirectTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
 	for a in attrs {
 		if a.name == "TsType" && bridge_core.AttrArgTrimmed(a, "param", 1) == "" {
 			let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
-			if v.Len() > 0 { return v }
+			if v.Len() > 0 {
+				return v
+			}
 		}
 	}
 	""
 }
 
 fun RegisterSnapshotTypeAliases(modAlias: String, origName: String, targetTs: String, aliases: Map[String, String]) {
-	if origName.Len() == 0 || targetTs.Len() == 0 { return }
+	if origName.Len() == 0 || targetTs.Len() == 0 {
+		return
+	}
 	if modAlias.Len() > 0 {
 		aliases.Set("mod_" + modAlias + "_" + origName, targetTs)
 		aliases.Set(modAlias + "." + origName, targetTs)
@@ -122,7 +150,9 @@ fun ResolveExportedTypeName(origName: String, attrs: List[gen.AttrInfo]) -> Stri
 	match bridge_core.AttrsGet(attrs, "TsExport") {
 		.Some(a) => {
 			let custom = bridge_core.AttrArgTrimmed(a, "name", 0)
-			if custom.Len() > 0 { return custom }
+			if custom.Len() > 0 {
+				return custom
+			}
 			origName
 		}
 		.None => origName
@@ -132,36 +162,58 @@ fun ResolveExportedTypeName(origName: String, attrs: List[gen.AttrInfo]) -> Stri
 fun ResolveExportedFuncSymbol(fn: gen.FuncInfo) -> String {
 	if let .Some(tsAttr) = bridge_core.AttrsGet(fn.attrs, "TsExport") {
 		let custom = bridge_core.AttrArgTrimmed(tsAttr, "name", 0)
-		if custom.Len() > 0 { return custom }
+		if custom.Len() > 0 {
+			return custom
+		}
 	}
 	if let .Some(expAttr) = bridge_core.AttrsGet(fn.attrs, "Export") {
 		let sym = bridge_core.AttrArgTrimmed(expAttr, "symbol", 0)
-		if sym.Len() > 0 { return sym }
+		if sym.Len() > 0 {
+			return sym
+		}
 	}
-	if fn.owner.Len() > 0 { return fn.owner + "_" + fn.name }
+	if fn.owner.Len() > 0 {
+		return fn.owner + "_" + fn.name
+	}
 	fn.name
 }
 
 fun ShouldExportStruct(st: gen.StructInfo, opts: Options) -> Bool {
-	if bridge_core.AttrsHas(st.attrs, "TsSkip") { return false }
+	if bridge_core.AttrsHas(st.attrs, "TsSkip") {
+		return false
+	}
 	if bridge_core.AttrsHas(st.attrs, "Attribute") && !bridge_core.AttrsHas(st.attrs, "TsExport") {
 		return false
 	}
-	if bridge_core.AttrsHas(st.attrs, "TsExport") { return true }
-	if opts.includePubTypes && st.vis == .Pub { return true }
+	if bridge_core.AttrsHas(st.attrs, "TsExport") {
+		return true
+	}
+	if opts.includePubTypes && st.vis == .Pub {
+		return true
+	}
 	false
 }
 
 fun ShouldExportEnum(en: gen.EnumInfo, opts: Options) -> Bool {
-	if bridge_core.AttrsHas(en.attrs, "TsSkip") { return false }
-	if bridge_core.AttrsHas(en.attrs, "TsExport") { return true }
-	if opts.includePubTypes && en.vis == .Pub { return true }
+	if bridge_core.AttrsHas(en.attrs, "TsSkip") {
+		return false
+	}
+	if bridge_core.AttrsHas(en.attrs, "TsExport") {
+		return true
+	}
+	if opts.includePubTypes && en.vis == .Pub {
+		return true
+	}
 	false
 }
 
 fun ShouldExportFunc(fn: gen.FuncInfo, opts: Options) -> Bool {
-	if bridge_core.AttrsHas(fn.attrs, "TsSkip") { return false }
-	if bridge_core.AttrsHas(fn.attrs, "TsExport") { return true }
+	if bridge_core.AttrsHas(fn.attrs, "TsSkip") {
+		return false
+	}
+	if bridge_core.AttrsHas(fn.attrs, "TsExport") {
+		return true
+	}
 	if opts.includeAllExportAttrs && bridge_core.AttrsHas(fn.attrs, "Export") {
 		return true
 	}
@@ -169,11 +221,15 @@ fun ShouldExportFunc(fn: gen.FuncInfo, opts: Options) -> Bool {
 }
 
 fun FindParamTsTypeOverride(attrs: List[gen.AttrInfo], paramName: String) -> String {
-	if paramName.Len() == 0 { return "" }
+	if paramName.Len() == 0 {
+		return ""
+	}
 	for a in attrs {
 		if a.name == "TsType" && bridge_core.AttrArgTrimmed(a, "param", 1) == paramName {
 			let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
-			if v.Len() > 0 { return v }
+			if v.Len() > 0 {
+				return v
+			}
 		}
 	}
 	""
@@ -185,7 +241,9 @@ fun FindReturnTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
 			let target = bridge_core.AttrArgTrimmed(a, "param", 1)
 			if target == "" || target == "return" {
 				let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
-				if v.Len() > 0 { return v }
+				if v.Len() > 0 {
+					return v
+				}
 			}
 		}
 	}

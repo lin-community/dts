@@ -81,11 +81,15 @@ def Options {
 
 fun IsAllDigits(s: String) -> Bool {
 	let t = s.Trim()
-	if t.Len() == 0 { return false }
+	if t.Len() == 0 {
+		return false
+	}
 	var i = 0
 	for i < t.Len() {
 		let b = t.ByteAt(i)
-		if b < b'0' || b > b'9' { return false }
+		if b < b'0' || b > b'9' {
+			return false
+		}
 		i += 1
 	}
 	true
@@ -113,7 +117,7 @@ pub fun SanitizeTsIdent(ident: String) -> String {
 // --- Public Entrypoints ---
 
 pub fun Generate(snap: gen.Snapshot, opts: Options) -> String {
-	let diags: List[gen.GenDiagnostic] = []
+	let diags: List[gen.Diagnostic] = []
 	GenerateInternal(snap, opts, diags)
 }
 
@@ -127,7 +131,7 @@ pub fun GenerateDefault(snap: gen.Snapshot) -> String {
 pub fun GenerateFromJson(snapshotJson: String, opts: Options) -> Result[String, String] {
 	match gen.ParseSnapshot(snapshotJson) {
 		.Ok(snap) => {
-			let diags: List[gen.GenDiagnostic] = []
+			let diags: List[gen.Diagnostic] = []
 			let content = GenerateInternal(snap, opts, diags)
 			var depthErr = ""
 			for d in diags {
@@ -145,12 +149,12 @@ pub fun GenerateFromJson(snapshotJson: String, opts: Options) -> Result[String, 
 	}
 }
 
-/// Builds a `std.gen.GenOutput` containing the generated `.d.ts` file (`outFileName`, defaulting to `"index.d.ts"`)
+/// Builds a `std.gen.Output` containing the generated `.d.ts` file (`outFileName`, defaulting to `"index.d.ts"`)
 /// and any source-mapped diagnostics (such as duplicate exported function symbols).
-pub fun BuildGenOutput(snap: gen.Snapshot, opts: Options, outFileName: String) -> gen.GenOutput {
-	let diags: List[gen.GenDiagnostic] = []
+pub fun BuildGenOutput(snap: gen.Snapshot, opts: Options, outFileName: String) -> gen.Output {
+	let diags: List[gen.Diagnostic] = []
 	let content = GenerateInternal(snap, opts, diags)
-	var out = gen.GenOutput.New()
+	var out = gen.Output.New()
 	for d in diags {
 		if d.severity == .Error {
 			out.Error(d.file, d.line, d.message)
@@ -158,10 +162,14 @@ pub fun BuildGenOutput(snap: gen.Snapshot, opts: Options, outFileName: String) -
 			out.Warning(d.file, d.line, d.message)
 		}
 	}
-	let effName = if outFileName.Trim().Len() > 0 { outFileName.Trim() } else { DEFAULT_OUT_FILE }
+	let effName = if outFileName.Trim().Len() > 0 {
+		outFileName.Trim()
+	} else {
+		DEFAULT_OUT_FILE
+	}
 	out.AddFile(effName, content)
 	out
 }
 
-/// Executes the `.d.ts` generator against an explicit `std.gen.GenInput` context, writing outputs and diagnostics.
+/// Executes the `.d.ts` generator against an explicit `std.gen.Input` context, writing outputs and diagnostics.
 /// Returns `0` on success or `1` if snapshot parsing or validation reported an error.

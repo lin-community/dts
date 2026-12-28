@@ -8,11 +8,11 @@ import std.io
 import std.os
 import std.strings
 
-pub fun RunInput(inp: gen.GenInput, opts: Options, outFileName: String) -> I64 {
+pub fun RunInput(inp: gen.Input, opts: Options, outFileName: String) -> I64 {
 	let snap = match gen.ParseSnapshot(inp.snapshotJson) {
 		.Ok(s) => s
 		.Err(e) => {
-			var errOut = gen.GenOutput.New()
+			var errOut = gen.Output.New()
 			errOut.Error("lin.toml", 1, e.ToString())
 			return EmitExitCode(errOut.EmitTo(inp.outputDir, inp.diagOutPath))
 		}
@@ -46,36 +46,53 @@ struct CliOverrides {
 }
 
 fun DtsCliBindings() -> List[bridge_core.CliBinding] {
-	[bridge_core.CliBinding{
-		key: "mode"
-		flag: "--mode"
-		envName: "LIN_DTS_MODE"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "i64"
-		flag: "--i64"
-		envName: "LIN_DTS_I64"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "module"
-		flag: "--module"
-		envName: "LIN_DTS_MODULE"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "outFile"
-		flag: "--out"
-		envName: "LIN_DTS_FILE"
-		kind: .StringValue
-	}, bridge_core.CliBinding{ key: "outFile"; flag: "-o"; kind: .StringValue }, bridge_core.CliBinding{
-		key: "onlyTsExport"
-		envName: "LIN_DTS_ONLY_TSEXPORT"
-		kind: .BoolValue
-	}, bridge_core.CliBinding{ key: "onlyTsExport"; flag: "--only-ts-export"; kind: .SetTrue }, bridge_core.CliBinding{ key: "pubTypes"; envName: "LIN_DTS_PUB_TYPES"; kind: .BoolValue }, bridge_core.CliBinding{ key: "pubTypes"; flag: "--pub-types"; kind: .SetTrue }, bridge_core.CliBinding{ key: "readonly"; flag: "--readonly"; kind: .SetTrue }, bridge_core.CliBinding{ key: "emitBanner"; flag: "--no-banner"; kind: .SetFalse }, bridge_core.CliBinding{ key: "stdout"; flag: "--stdout"; kind: .SetTrue }]
+	[
+		bridge_core.CliBinding{
+			key: "mode"
+			flag: "--mode"
+			envName: "LIN_DTS_MODE"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "i64"
+			flag: "--i64"
+			envName: "LIN_DTS_I64"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "module"
+			flag: "--module"
+			envName: "LIN_DTS_MODULE"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "outFile"
+			flag: "--out"
+			envName: "LIN_DTS_FILE"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{ key: "outFile"; flag: "-o"; kind: .StringValue },
+		bridge_core.CliBinding{
+			key: "onlyTsExport"
+			envName: "LIN_DTS_ONLY_TSEXPORT"
+			kind: .BoolValue
+		},
+		bridge_core.CliBinding{ key: "onlyTsExport"; flag: "--only-ts-export"; kind: .SetTrue },
+		bridge_core.CliBinding{ key: "pubTypes"; envName: "LIN_DTS_PUB_TYPES"; kind: .BoolValue },
+		bridge_core.CliBinding{ key: "pubTypes"; flag: "--pub-types"; kind: .SetTrue },
+		bridge_core.CliBinding{ key: "readonly"; flag: "--readonly"; kind: .SetTrue },
+		bridge_core.CliBinding{ key: "emitBanner"; flag: "--no-banner"; kind: .SetFalse },
+		bridge_core.CliBinding{ key: "stdout"; flag: "--stdout"; kind: .SetTrue },
+	]
 }
 
 fun ApplyEnvAndArgsOverrides(baseOpts: Options, baseFile: String, args: List[String]) -> CliOverrides {
 	var opts = baseOpts
-	var outFile = if baseFile.Trim().Len() > 0 { baseFile.Trim() } else { DEFAULT_OUT_FILE }
+	var outFile = if baseFile.Trim().Len() > 0 {
+		baseFile.Trim()
+	} else {
+		DEFAULT_OUT_FILE
+	}
 	var toStdout = false
 
 	let scan = bridge_core.ScanCliAndEnv(args, DtsCliBindings())
@@ -144,7 +161,7 @@ pub fun RunCliWithOptions(defaultOpts: Options, defaultFileName: String) -> I64 
 		}
 	}
 
-	if cli.toStdout || inp.outputDir.Len() == 0 && cli.customSnapPath.Len() > 0 {
+	if cli.toStdout || (inp.outputDir.Len() == 0 && cli.customSnapPath.Len() > 0) {
 		match GenerateFromJson(inp.snapshotJson, cli.opts) {
 			.Ok(dtsText) => {
 				if cli.toStdout {

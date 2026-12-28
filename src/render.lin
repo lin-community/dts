@@ -8,7 +8,9 @@ import std.strings
 fun AppendJsDoc(sb: StringBuilder, indent: String, doc: String, hasDeprecated: Bool, deprecatedMsg: String) {
 	let cleanDoc = SanitizeJsDocText(doc)
 	let cleanDep = SanitizeJsDocText(deprecatedMsg)
-	if cleanDoc.Len() == 0 && !hasDeprecated { return }
+	if cleanDoc.Len() == 0 && !hasDeprecated {
+		return
+	}
 	let depLine = if !hasDeprecated {
 		""
 	} else if cleanDep.Len() > 0 {
@@ -53,14 +55,21 @@ fun AppendJsDoc(sb: StringBuilder, indent: String, doc: String, hasDeprecated: B
 
 // Maps a declaration type at fresh depth `0`; records a source-mapped diagnostic and emits
 // `"unknown"` when the type exceeds `MAX_TYPE_DEPTH`.
-fun MapTypeWithDiagnostics(linType: String, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic], file: String, line: I64) -> String {
+fun MapTypeWithDiagnostics(
+	linType: String,
+	opts: Options,
+	aliases: Map[String, String],
+	diags: List[gen.Diagnostic],
+	file: String,
+	line: I64,
+) -> String {
 	var out = "unknown"
 	match MapLinTypeToTsWithAliasesDepth(linType, opts, aliases, 0) {
 		.Ok(ts) => {
 			out = ts
 		}
 		.Err(msg) => {
-			diags.Push(gen.GenDiagnostic{
+			diags.Push(gen.Diagnostic{
 				severity: .Error
 				file: file
 				line: line
@@ -71,7 +80,13 @@ fun MapTypeWithDiagnostics(linType: String, opts: Options, aliases: Map[String, 
 	out
 }
 
-fun RenderEnumDecl(pe: PreparedEnum, indent: String, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+fun RenderEnumDecl(
+	pe: PreparedEnum,
+	indent: String,
+	opts: Options,
+	aliases: Map[String, String],
+	diags: List[gen.Diagnostic],
+) -> String {
 	let sb = StringBuilder.New()
 	AppendJsDoc(sb, indent, pe.doc, pe.hasDeprecated, pe.deprecatedMsg)
 	let tpStr = FormatTypeParamsAngle(pe.info.typeParams)
@@ -131,7 +146,13 @@ fun RenderEnumDecl(pe: PreparedEnum, indent: String, opts: Options, aliases: Map
 	sb.Build()
 }
 
-fun RenderStructDecl(ps: PreparedStruct, indent: String, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+fun RenderStructDecl(
+	ps: PreparedStruct,
+	indent: String,
+	opts: Options,
+	aliases: Map[String, String],
+	diags: List[gen.Diagnostic],
+) -> String {
 	let sb = StringBuilder.New()
 	AppendJsDoc(sb, indent, ps.doc, ps.hasDeprecated, ps.deprecatedMsg)
 	let tpStr = FormatTypeParamsAngle(ps.info.typeParams)
@@ -142,13 +163,36 @@ fun RenderStructDecl(ps: PreparedStruct, indent: String, opts: Options, aliases:
 
 	let fieldLines: List[String] = []
 	for fld in ps.info.fields {
-		if bridge_core.AttrsHas(fld.attrs, "TsSkip") { continue }
-		if opts.onlyPubFields && fld.vis != .Pub { continue }
+		if bridge_core.AttrsHas(fld.attrs, "TsSkip") {
+			continue
+		}
+		if opts.onlyPubFields && fld.vis != .Pub {
+			continue
+		}
 
 		let fOverride = ExtractDirectTsTypeOverride(fld.attrs)
-		let fTsType = if fOverride.Len() > 0 { fOverride } else { MapTypeWithDiagnostics(bridge_core.ChooseTypeStr(fld.resolvedType, fld.typ), opts, aliases, diags, ps.file, ps.line) }
-		let ro = if fld.isLet || opts.readonlyFields { "readonly " } else { "" }
-		let propName = if gen_kit.IsValidTsBareIdent(fld.name) { fld.name } else { "\"" + EscapeTsString(fld.name) + "\"" }
+		let fTsType = if fOverride.Len() > 0 {
+			fOverride
+		} else {
+			MapTypeWithDiagnostics(
+				bridge_core.ChooseTypeStr(fld.resolvedType, fld.typ),
+				opts,
+				aliases,
+				diags,
+				ps.file,
+				ps.line,
+			)
+		}
+		let ro = if fld.isLet || opts.readonlyFields {
+			"readonly "
+		} else {
+			""
+		}
+		let propName = if gen_kit.IsValidTsBareIdent(fld.name) {
+			fld.name
+		} else {
+			"\"" + EscapeTsString(fld.name) + "\""
+		}
 		let fDep = ExtractDeprecatedInfo(fld.attrs)
 		let fsb = StringBuilder.New()
 		AppendJsDoc(fsb, indent + TS_INDENT, "", fDep.has, fDep.msg)
@@ -174,7 +218,12 @@ fun RenderStructDecl(ps: PreparedStruct, indent: String, opts: Options, aliases:
 	sb.Build()
 }
 
-fun FormatFuncSignatureTail(fn: gen.FuncInfo, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+fun FormatFuncSignatureTail(
+	fn: gen.FuncInfo,
+	opts: Options,
+	aliases: Map[String, String],
+	diags: List[gen.Diagnostic],
+) -> String {
 	let sb = StringBuilder.New()
 	sb.Append(FormatTypeParamsAngle(fn.typeParams))
 	sb.Append("(")
@@ -202,7 +251,18 @@ fun FormatFuncSignatureTail(fn: gen.FuncInfo, opts: Options, aliases: Map[String
 		usedNames.Add(finalIdent)
 
 		let paramOverride = FindParamTsTypeOverride(fn.attrs, p.name.Trim())
-		var paramTs = if paramOverride.Len() > 0 { paramOverride } else { MapTypeWithDiagnostics(bridge_core.ChooseTypeStr(p.resolvedType, p.typ), opts, aliases, diags, fn.file, fn.line) }
+		var paramTs = if paramOverride.Len() > 0 {
+			paramOverride
+		} else {
+			MapTypeWithDiagnostics(
+				bridge_core.ChooseTypeStr(p.resolvedType, p.typ),
+				opts,
+				aliases,
+				diags,
+				fn.file,
+				fn.line,
+			)
+		}
 
 		if p.isVariadic {
 			if paramOverride.Len() == 0 && !paramTs.EndsWith("[]") {
@@ -216,12 +276,30 @@ fun FormatFuncSignatureTail(fn: gen.FuncInfo, opts: Options, aliases: Map[String
 	}
 	sb.Append("): ")
 	let retOverride = FindReturnTsTypeOverride(fn.attrs)
-	let retTs = if retOverride.Len() > 0 { retOverride } else { MapTypeWithDiagnostics(bridge_core.ChooseTypeStr(fn.resolvedRetType, fn.retType), opts, aliases, diags, fn.file, fn.line) }
+	let retTs = if retOverride.Len() > 0 {
+		retOverride
+	} else {
+		MapTypeWithDiagnostics(
+			bridge_core.ChooseTypeStr(fn.resolvedRetType, fn.retType),
+			opts,
+			aliases,
+			diags,
+			fn.file,
+			fn.line,
+		)
+	}
 	sb.Append(retTs)
 	sb.Build()
 }
 
-fun RenderEsFunctionDecl(pf: PreparedFunc, indent: String, inAmbientModule: Bool, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> String {
+fun RenderEsFunctionDecl(
+	pf: PreparedFunc,
+	indent: String,
+	inAmbientModule: Bool,
+	opts: Options,
+	aliases: Map[String, String],
+	diags: List[gen.Diagnostic],
+) -> String {
 	let sb = StringBuilder.New()
 	AppendJsDoc(sb, indent, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
 	let sigTail = FormatFuncSignatureTail(pf.info, opts, aliases, diags)
@@ -230,16 +308,35 @@ fun RenderEsFunctionDecl(pf: PreparedFunc, indent: String, inAmbientModule: Bool
 		return sb.Build()
 	}
 	let localName = "_dts_" + SanitizeTsIdent(pf.tsName)
-	let declPrefix = if inAmbientModule { "function " } else { "declare function " }
-	let exportAlias = if gen_kit.IsValidTsBareIdent(pf.tsName) { pf.tsName } else { "\"" + EscapeTsString(pf.tsName) + "\"" }
+	let declPrefix = if inAmbientModule {
+		"function "
+	} else {
+		"declare function "
+	}
+	let exportAlias = if gen_kit.IsValidTsBareIdent(pf.tsName) {
+		pf.tsName
+	} else {
+		"\"" + EscapeTsString(pf.tsName) + "\""
+	}
 	sb.Append(indent + declPrefix + localName + sigTail + ";\n")
 	sb.Append(indent + "export { " + localName + " as " + exportAlias + " };")
 	sb.Build()
 }
 
-fun RenderWasmExportsBlocks(funcs: List[PreparedFunc], indent: String, emitInstantiateFn: Bool, opts: Options, aliases: Map[String, String], diags: List[gen.GenDiagnostic]) -> List[String] {
+fun RenderWasmExportsBlocks(
+	funcs: List[PreparedFunc],
+	indent: String,
+	emitInstantiateFn: Bool,
+	opts: Options,
+	aliases: Map[String, String],
+	diags: List[gen.Diagnostic],
+) -> List[String] {
 	let blocks: List[String] = []
-	let wasmIface = if opts.wasmInterfaceName.Trim().Len() > 0 { opts.wasmInterfaceName.Trim() } else { DEFAULT_WASM_IFACE }
+	let wasmIface = if opts.wasmInterfaceName.Trim().Len() > 0 {
+		opts.wasmInterfaceName.Trim()
+	} else {
+		DEFAULT_WASM_IFACE
+	}
 
 	let wsb = StringBuilder.New()
 	wsb.Append(indent + "export interface " + wasmIface + " {\n")
@@ -247,7 +344,11 @@ fun RenderWasmExportsBlocks(funcs: List[PreparedFunc], indent: String, emitInsta
 	for pf in funcs {
 		wsb.Append("\n")
 		AppendJsDoc(wsb, indent + TS_INDENT, pf.doc, pf.hasDeprecated, pf.deprecatedMsg)
-		let memberName = if gen_kit.IsValidTsBareIdent(pf.tsName) { pf.tsName } else { "\"" + EscapeTsString(pf.tsName) + "\"" }
+		let memberName = if gen_kit.IsValidTsBareIdent(pf.tsName) {
+			pf.tsName
+		} else {
+			"\"" + EscapeTsString(pf.tsName) + "\""
+		}
 		wsb.Append(indent + TS_INDENT + memberName + FormatFuncSignatureTail(pf.info, opts, aliases, diags) + ";")
 	}
 	wsb.Append("\n" + indent + "}")
@@ -278,7 +379,7 @@ fun RenderWasmExportsBlocks(funcs: List[PreparedFunc], indent: String, emitInsta
 	blocks
 }
 
-fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagnostic]) -> String {
+fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.Diagnostic]) -> String {
 	let aliases: Map[String, String] = [:]
 
 	// First pass: register type aliases & module demangling mappings across all snapshot structs and enums.
@@ -331,7 +432,9 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	// Collect exported enums, structs, and functions.
 	var prepEnums: List[PreparedEnum] = []
 	for en in snap.enums {
-		if !ShouldExportEnum(en, opts) { continue }
+		if !ShouldExportEnum(en, opts) {
+			continue
+		}
 		let tsName = ResolveExportedTypeName(en.name, en.attrs)
 		let dep = ExtractDeprecatedInfo(en.attrs)
 		prepEnums.Push(PreparedEnum{
@@ -349,7 +452,9 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 
 	var prepStructs: List[PreparedStruct] = []
 	for st in snap.structs {
-		if !ShouldExportStruct(st, opts) { continue }
+		if !ShouldExportStruct(st, opts) {
+			continue
+		}
 		let tsName = ResolveExportedTypeName(st.name, st.attrs)
 		let dep = ExtractDeprecatedInfo(st.attrs)
 		prepStructs.Push(PreparedStruct{
@@ -367,7 +472,9 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 
 	var prepFuncs: List[PreparedFunc] = []
 	for fn in snap.functions {
-		if !ShouldExportFunc(fn, opts) { continue }
+		if !ShouldExportFunc(fn, opts) {
+			continue
+		}
 		let tsName = ResolveExportedFuncSymbol(fn)
 		let dep = ExtractDeprecatedInfo(fn.attrs)
 		prepFuncs.Push(PreparedFunc{
@@ -386,7 +493,7 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	let seenTypeSyms: Set[String] = []
 	for pe in prepEnums {
 		if seenTypeSyms.Has(pe.tsName) {
-			diags.Push(gen.GenDiagnostic{
+			diags.Push(gen.Diagnostic{
 				severity: .Error
 				file: pe.file
 				line: pe.line
@@ -397,7 +504,7 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	}
 	for ps in prepStructs {
 		if seenTypeSyms.Has(ps.tsName) {
-			diags.Push(gen.GenDiagnostic{
+			diags.Push(gen.Diagnostic{
 				severity: .Error
 				file: ps.file
 				line: ps.line
@@ -410,7 +517,7 @@ fun GenerateInternal(snap: gen.Snapshot, opts: Options, diags: List[gen.GenDiagn
 	let seenFuncSyms: Set[String] = []
 	for pf in prepFuncs {
 		if seenFuncSyms.Has(pf.tsName) {
-			diags.Push(gen.GenDiagnostic{
+			diags.Push(gen.Diagnostic{
 				severity: .Error
 				file: pf.file
 				line: pf.line
