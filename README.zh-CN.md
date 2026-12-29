@@ -1,5 +1,7 @@
 # dts
 
+[English](README.md) | 简体中文
+
 面向 [Lin](https://github.com/linlang-dev/lin) WebAssembly（`--target wasm32-*`）与 ES Module JavaScript（`--target js` / `js-web`）导出接口的纯 Lin `std.gen` TypeScript `.d.ts` 声明生成器。
 
 ## 功能特性
