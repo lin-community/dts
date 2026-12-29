@@ -686,6 +686,7 @@ fun TestJsonSnapshotRunInputStaleCleanupAndDiagnostics(t: ^testing.Test) {
 		.Err(e) => t.Fail("unexpected GenerateFromJson error: " + e)
 	}
 
+	_ = fs.EnsureDir(".lin/tmp")
 	let outDir = ".lin/tmp/dts_gen_test_out"
 	let diagPath = ".lin/tmp/dts_gen_test_diag.txt"
 	let inp1 = gen.Input{
@@ -850,6 +851,7 @@ fun TestEmptyAndMalformedSnapshotErrorHandling(t: ^testing.Test) {
 		.Err(e) => t.Assert(e.Contains("schemaVersion"))
 	}
 
+	_ = fs.EnsureDir(".lin/tmp")
 	let outDir = ".lin/tmp/dts_bad_snap_out"
 	let diagPath = ".lin/tmp/dts_bad_snap_diag.txt"
 	let badInp = gen.Input{
@@ -1541,6 +1543,7 @@ fun TestTypeDepthLimitJsonAndRunInputErrors(t: ^testing.Test) {
 		.Err(e) => t.Assert(e.Contains("MAX_TYPE_DEPTH"))
 	}
 
+	_ = fs.EnsureDir(".lin/tmp")
 	let outDir = ".lin/tmp/dts_depth_test_out"
 	let diagPath = ".lin/tmp/dts_depth_test_diag.txt"
 	let inp = gen.Input{
