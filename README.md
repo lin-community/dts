@@ -24,7 +24,7 @@ Pure-Lin `std.gen` TypeScript `.d.ts` declaration generator for [Lin](https://gi
 
 ```toml
 [dependencies]
-"lin-community/dts" = "None0.1.10"
+"lin-community/dts" = ">=0.1.11"
 ```
 
 ```bash
@@ -42,7 +42,7 @@ version = "0.1.0"
 entry = "src"
 
 [dependencies]
-"lin-community/dts" = "None0.1.10"
+"lin-community/dts" = ">=0.1.11"
 
 [[generators]]
 name = "dts-gen"
@@ -206,6 +206,15 @@ export function instantiate(
 | `struct Page[T]` | `export interface Page<T> { ... }` |
 | Unit `enum Color { Red; Blue }` | `export type Color = "Red" \| "Blue";` |
 | Algebraic `enum Shape { Circle(F64); Empty }` | `export type Shape = { readonly tag: "Circle"; readonly value: [number] } \| { readonly tag: "Empty" };` |
+
+## Benchmarks
+
+Measured with official Lin `0.22.0-rc.1` on `aarch64-macos` (`lin bench --opt speed --samples 5 --time 200ms .`):
+
+| Benchmark | `0.1.10` Median | `0.1.11` Median | Speedup | B/op (`0.1.10 -> 0.1.11`) | allocs/op (`0.1.10 -> 0.1.11`) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `BenchMapLinTypeToTs` | 4.1 us | **1.9 us** | **2.16x** | 712 B -> 126 B | 12 -> 2 |
+| `BenchGenerateDtsSnapshot` | 12.4 us | **5.4 us** | **2.30x** | 5.8 KB -> 2.1 KB | 35 -> 14 |
 
 ## License
 

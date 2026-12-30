@@ -32,6 +32,8 @@ struct PreparedFunc {
 	doc: String
 	hasDeprecated: Bool
 	deprecatedMsg: String
+	hasTsType: Bool
+	retOverride: String
 	info: gen.FuncInfo
 }
 
@@ -101,40 +103,189 @@ fun SortPreparedFuncs(var items: List[PreparedFunc]) {
 	}
 }
 
-fun ExtractDocText(attrs: List[gen.AttrInfo]) -> String {
-	match bridge_core.AttrsGet(attrs, "TsExport") {
-		.Some(a) => bridge_core.AttrArgTrimmed(a, "doc", 1)
-		.None => ""
-	}
+struct TypeAttrSummary {
+	hasSkip: Bool
+	hasAttribute: Bool
+	hasExport: Bool
+	exportName: String
+	doc: String
+	hasDeprecated: Bool
+	deprecatedMsg: String
+	directTsType: String
 }
 
-struct DeprecatedInfo {
-	has: Bool
-	msg: String
-}
-
-fun ExtractDeprecatedInfo(attrs: List[gen.AttrInfo]) -> DeprecatedInfo {
-	match bridge_core.AttrsGet(attrs, "Deprecated") {
-		.Some(a) => DeprecatedInfo{ has: true; msg: bridge_core.AttrArgTrimmed(a, "message", 0) }
-		.None => DeprecatedInfo{ has: false; msg: "" }
-	}
-}
-
-fun ExtractDirectTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
+fun InspectTypeAttrs(attrs: List[gen.AttrInfo]) -> TypeAttrSummary {
+	var hasSkip = false
+	var hasAttribute = false
+	var hasExport = false
+	var exportName = ""
+	var doc = ""
+	var hasDeprecated = false
+	var deprecatedMsg = ""
+	var directTsType = ""
 	for a in attrs {
-		if a.name == "TsType" && bridge_core.AttrArgTrimmed(a, "param", 1) == "" {
-			let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
-			if v.Len() > 0 {
-				return v
+		if a.name == "TsSkip" {
+			hasSkip = true
+		} else if a.name == "Attribute" {
+			hasAttribute = true
+		} else if a.name == "TsExport" {
+			if !hasExport {
+				hasExport = true
+				exportName = bridge_core.AttrArgTrimmed(a, "name", 0)
+				doc = bridge_core.AttrArgTrimmed(a, "doc", 1)
+			}
+		} else if a.name == "Deprecated" {
+			if !hasDeprecated {
+				hasDeprecated = true
+				deprecatedMsg = bridge_core.AttrArgTrimmed(a, "message", 0)
+			}
+		} else if a.name == "TsType" && directTsType.Len() == 0 {
+			if bridge_core.AttrArgTrimmed(a, "param", 1) == "" {
+				let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
+				if v.Len() > 0 {
+					directTsType = v
+				}
 			}
 		}
 	}
-	""
+	TypeAttrSummary{
+		hasSkip: hasSkip
+		hasAttribute: hasAttribute
+		hasExport: hasExport
+		exportName: exportName
+		doc: doc
+		hasDeprecated: hasDeprecated
+		deprecatedMsg: deprecatedMsg
+		directTsType: directTsType
+	}
 }
 
-fun RegisterSnapshotTypeAliases(modAlias: String, origName: String, targetTs: String, aliases: Map[String, String]) {
+struct FieldAttrSummary {
+	hasSkip: Bool
+	hasDeprecated: Bool
+	deprecatedMsg: String
+	directTsType: String
+}
+
+fun InspectFieldAttrs(attrs: List[gen.AttrInfo]) -> FieldAttrSummary {
+	var hasSkip = false
+	var hasDeprecated = false
+	var deprecatedMsg = ""
+	var directTsType = ""
+	for a in attrs {
+		if a.name == "TsSkip" {
+			hasSkip = true
+		} else if a.name == "Deprecated" {
+			if !hasDeprecated {
+				hasDeprecated = true
+				deprecatedMsg = bridge_core.AttrArgTrimmed(a, "message", 0)
+			}
+		} else if a.name == "TsType" && directTsType.Len() == 0 {
+			if bridge_core.AttrArgTrimmed(a, "param", 1) == "" {
+				let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
+				if v.Len() > 0 {
+					directTsType = v
+				}
+			}
+		}
+	}
+	FieldAttrSummary{
+		hasSkip: hasSkip
+		hasDeprecated: hasDeprecated
+		deprecatedMsg: deprecatedMsg
+		directTsType: directTsType
+	}
+}
+
+struct FuncAttrSummary {
+	hasSkip: Bool
+	hasTsExport: Bool
+	hasExport: Bool
+	tsExportName: String
+	exportSym: String
+	doc: String
+	hasDeprecated: Bool
+	deprecatedMsg: String
+	hasTsType: Bool
+	retOverride: String
+}
+
+fun InspectFuncAttrs(attrs: List[gen.AttrInfo]) -> FuncAttrSummary {
+	var hasSkip = false
+	var hasTsExport = false
+	var hasExport = false
+	var tsExportName = ""
+	var exportSym = ""
+	var doc = ""
+	var hasDeprecated = false
+	var deprecatedMsg = ""
+	var hasTsType = false
+	var retOverride = ""
+	for a in attrs {
+		if a.name == "TsSkip" {
+			hasSkip = true
+		} else if a.name == "TsExport" {
+			if !hasTsExport {
+				hasTsExport = true
+				tsExportName = bridge_core.AttrArgTrimmed(a, "name", 0)
+				doc = bridge_core.AttrArgTrimmed(a, "doc", 1)
+			}
+		} else if a.name == "Export" {
+			if !hasExport {
+				hasExport = true
+				exportSym = bridge_core.AttrArgTrimmed(a, "symbol", 0)
+			}
+		} else if a.name == "Deprecated" {
+			if !hasDeprecated {
+				hasDeprecated = true
+				deprecatedMsg = bridge_core.AttrArgTrimmed(a, "message", 0)
+			}
+		} else if a.name == "TsType" {
+			hasTsType = true
+			if retOverride.Len() == 0 {
+				let target = bridge_core.AttrArgTrimmed(a, "param", 1)
+				if target == "" || target == "return" {
+					let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
+					if v.Len() > 0 {
+						retOverride = v
+					}
+				}
+			}
+		}
+	}
+	FuncAttrSummary{
+		hasSkip: hasSkip
+		hasTsExport: hasTsExport
+		hasExport: hasExport
+		tsExportName: tsExportName
+		exportSym: exportSym
+		doc: doc
+		hasDeprecated: hasDeprecated
+		deprecatedMsg: deprecatedMsg
+		hasTsType: hasTsType
+		retOverride: retOverride
+	}
+}
+
+fun RegisterSnapshotTypeAliases(
+	modAlias: String,
+	origName: String,
+	targetTs: String,
+	var aliasesOpt: ?Map[String, String],
+) {
 	if origName.Len() == 0 || targetTs.Len() == 0 {
 		return
+	}
+	if modAlias.Len() == 0 && origName == targetTs {
+		return
+	}
+	let aliases = match aliasesOpt {
+		.Some(m) => m
+		.None => {
+			let m = Map[String, String].New()
+			aliasesOpt = .Some(m)
+			m
+		}
 	}
 	if modAlias.Len() > 0 {
 		aliases.Set("mod_" + modAlias + "_" + origName, targetTs)
@@ -144,80 +295,6 @@ fun RegisterSnapshotTypeAliases(modAlias: String, origName: String, targetTs: St
 	if !aliases.Has(origName) || origName != targetTs {
 		aliases.Set(origName, targetTs)
 	}
-}
-
-fun ResolveExportedTypeName(origName: String, attrs: List[gen.AttrInfo]) -> String {
-	match bridge_core.AttrsGet(attrs, "TsExport") {
-		.Some(a) => {
-			let custom = bridge_core.AttrArgTrimmed(a, "name", 0)
-			if custom.Len() > 0 {
-				return custom
-			}
-			origName
-		}
-		.None => origName
-	}
-}
-
-fun ResolveExportedFuncSymbol(fn: gen.FuncInfo) -> String {
-	if let .Some(tsAttr) = bridge_core.AttrsGet(fn.attrs, "TsExport") {
-		let custom = bridge_core.AttrArgTrimmed(tsAttr, "name", 0)
-		if custom.Len() > 0 {
-			return custom
-		}
-	}
-	if let .Some(expAttr) = bridge_core.AttrsGet(fn.attrs, "Export") {
-		let sym = bridge_core.AttrArgTrimmed(expAttr, "symbol", 0)
-		if sym.Len() > 0 {
-			return sym
-		}
-	}
-	if fn.owner.Len() > 0 {
-		return fn.owner + "_" + fn.name
-	}
-	fn.name
-}
-
-fun ShouldExportStruct(st: gen.StructInfo, opts: Options) -> Bool {
-	if bridge_core.AttrsHas(st.attrs, "TsSkip") {
-		return false
-	}
-	if bridge_core.AttrsHas(st.attrs, "Attribute") && !bridge_core.AttrsHas(st.attrs, "TsExport") {
-		return false
-	}
-	if bridge_core.AttrsHas(st.attrs, "TsExport") {
-		return true
-	}
-	if opts.includePubTypes && st.vis == .Pub {
-		return true
-	}
-	false
-}
-
-fun ShouldExportEnum(en: gen.EnumInfo, opts: Options) -> Bool {
-	if bridge_core.AttrsHas(en.attrs, "TsSkip") {
-		return false
-	}
-	if bridge_core.AttrsHas(en.attrs, "TsExport") {
-		return true
-	}
-	if opts.includePubTypes && en.vis == .Pub {
-		return true
-	}
-	false
-}
-
-fun ShouldExportFunc(fn: gen.FuncInfo, opts: Options) -> Bool {
-	if bridge_core.AttrsHas(fn.attrs, "TsSkip") {
-		return false
-	}
-	if bridge_core.AttrsHas(fn.attrs, "TsExport") {
-		return true
-	}
-	if opts.includeAllExportAttrs && bridge_core.AttrsHas(fn.attrs, "Export") {
-		return true
-	}
-	false
 }
 
 fun FindParamTsTypeOverride(attrs: List[gen.AttrInfo], paramName: String) -> String {
@@ -235,17 +312,19 @@ fun FindParamTsTypeOverride(attrs: List[gen.AttrInfo], paramName: String) -> Str
 	""
 }
 
+fun ExtractDocText(attrs: List[gen.AttrInfo]) -> String {
+	InspectTypeAttrs(attrs).doc
+}
+
+fun ExtractDirectTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
+	InspectTypeAttrs(attrs).directTsType
+}
+
+fun ResolveExportedTypeName(origName: String, attrs: List[gen.AttrInfo]) -> String {
+	let custom = InspectTypeAttrs(attrs).exportName
+	if custom.Len() > 0 { custom } else { origName }
+}
+
 fun FindReturnTsTypeOverride(attrs: List[gen.AttrInfo]) -> String {
-	for a in attrs {
-		if a.name == "TsType" {
-			let target = bridge_core.AttrArgTrimmed(a, "param", 1)
-			if target == "" || target == "return" {
-				let v = bridge_core.AttrArgTrimmed(a, "ts", 0)
-				if v.Len() > 0 {
-					return v
-				}
-			}
-		}
-	}
-	""
+	InspectFuncAttrs(attrs).retOverride
 }

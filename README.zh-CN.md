@@ -201,6 +201,15 @@ export function instantiate(
 | 单元 `enum Color { Red; Blue }` | `export type Color = "Red" \| "Blue";` |
 | 代数 `enum Shape { Circle(F64); Empty }` | `export type Shape = { readonly tag: "Circle"; readonly value: [number] } \| { readonly tag: "Empty" };` |
 
+## 性能基线
+
+官方 Lin `0.22.0-rc.1`（`aarch64-macos`，`lin bench --opt speed --samples 5 --time 200ms .`）：
+
+| 基准测试 | `0.1.10` 中位数 | `0.1.11` 中位数 | 加速比 | B/op（`0.1.10 -> 0.1.11`） | allocs/op（`0.1.10 -> 0.1.11`） |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `BenchMapLinTypeToTs` | 4.1 us | **1.9 us** | **2.16x** | 712 B -> 126 B | 12 -> 2 |
+| `BenchGenerateDtsSnapshot` | 12.4 us | **5.4 us** | **2.30x** | 5.8 KB -> 2.1 KB | 35 -> 14 |
+
 ## 许可证
 
 Apache-2.0
