@@ -203,12 +203,12 @@ export function instantiate(
 
 ## 性能基线
 
-官方 Lin `0.22.0-rc.1`（`aarch64-macos`，`lin bench --opt speed --samples 5 --time 200ms .`）：
+官方 Lin `0.22.0`（`0.1.13`，`aarch64-macos`，`lin bench --opt speed --time 100ms --samples 3 .`）：
 
-| 基准测试 | `0.1.10` 中位数 | `0.1.11` 中位数 | 加速比 | B/op（`0.1.10 -> 0.1.11`） | allocs/op（`0.1.10 -> 0.1.11`） |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `BenchMapLinTypeToTs` | 4.1 us | **1.9 us** | **2.16x** | 712 B -> 126 B | 12 -> 2 |
-| `BenchGenerateDtsSnapshot` | 12.4 us | **5.4 us** | **2.30x** | 5.8 KB -> 2.1 KB | 35 -> 14 |
+| 基准测试 | `0.1.13` 中位数 | 吞吐量 | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: |
+| `BenchMapLinTypeToTs` | **1.8 us** | 16.9 MB/s | 118 B | 2 |
+| `BenchGenerateDtsSnapshot` | **5.3 us** | 45.9 MB/s | 2.1 KB | 14 |
 
 ## 许可证
 

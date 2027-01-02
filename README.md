@@ -24,7 +24,7 @@ Pure-Lin `std.gen` TypeScript `.d.ts` declaration generator for [Lin](https://gi
 
 ```toml
 [dependencies]
-"lin-community/dts" = ">=0.1.11"
+"lin-community/dts" = ">=0.1.13"
 ```
 
 ```bash
@@ -42,7 +42,7 @@ version = "0.1.0"
 entry = "src"
 
 [dependencies]
-"lin-community/dts" = ">=0.1.11"
+"lin-community/dts" = ">=0.1.13"
 
 [[generators]]
 name = "dts-gen"
@@ -209,12 +209,12 @@ export function instantiate(
 
 ## Benchmarks
 
-Measured with official Lin `0.22.0-rc.1` on `aarch64-macos` (`lin bench --opt speed --samples 5 --time 200ms .`):
+Measured with official Lin `0.22.0` (`0.1.13`) on `aarch64-macos` (`lin bench --opt speed --time 100ms --samples 3 .`):
 
-| Benchmark | `0.1.10` Median | `0.1.11` Median | Speedup | B/op (`0.1.10 -> 0.1.11`) | allocs/op (`0.1.10 -> 0.1.11`) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `BenchMapLinTypeToTs` | 4.1 us | **1.9 us** | **2.16x** | 712 B -> 126 B | 12 -> 2 |
-| `BenchGenerateDtsSnapshot` | 12.4 us | **5.4 us** | **2.30x** | 5.8 KB -> 2.1 KB | 35 -> 14 |
+| Benchmark | `0.1.13` Median | Throughput | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: |
+| `BenchMapLinTypeToTs` | **1.8 us** | 16.9 MB/s | 118 B | 2 |
+| `BenchGenerateDtsSnapshot` | **5.3 us** | 45.9 MB/s | 2.1 KB | 14 |
 
 ## License
 
